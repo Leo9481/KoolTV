@@ -59,38 +59,56 @@ struct Home: View {
     @State private var query = ""
     @State private var playing: Channel?
     @State private var editing: Channel?
+    @FocusState private var focusedChannel: UUID?
+    @State private var lastChannel: UUID?
     var channels: [Channel] {
         let list = favorites ? store.library.favorites.compactMap { id in store.library.channels.first { $0.id == id } } : store.library.channels
         return query.isEmpty ? list : list.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack {
-                    Button("Favourites") { favorites = true }
-                    Button("All channels") { favorites = false }
-                    Button("Add channel") { editing = Channel(name: "", url: URL(string: "https://example.com")!) }
-                }
-                Text(favorites ? "Favourites" : "All channels").font(.largeTitle.bold())
-                TextField("Search channels", text: $query)
-                if channels.isEmpty { Text("No channels. Add an authorized stream to get started.").foregroundStyle(.secondary) }
-                ScrollView {
-                    LazyVStack(spacing: 20) {
-                        ForEach(channels) { channel in
-                            HStack {
-                                Button { playing = channel } label: { Label(channel.name, systemImage: "play.tv").frame(maxWidth: .infinity, alignment: .leading) }
-                                Button { store.toggle(channel.id) } label: { Image(systemName: store.library.favorites.contains(channel.id) ? "star.fill" : "star") }.accessibilityLabel("Toggle favourite")
-                                if favorites {
-                                    Button { store.move(channel.id, -1) } label: { Image(systemName: "arrow.up") }.accessibilityLabel("Move up")
-                                    Button { store.move(channel.id, 1) } label: { Image(systemName: "arrow.down") }.accessibilityLabel("Move down")
+            HStack(alignment: .top, spacing: 60) {
+                VStack(alignment: .leading, spacing: 28) {
+                    Text("KoolTV").font(.largeTitle.bold())
+                    Button { favorites = true; query = "" } label: { Label("Favourites", systemImage: favorites ? "star.fill" : "star") }
+                    Button { favorites = false; query = "" } label: { Label("All channels", systemImage: "tv") }
+                    Button { editing = Channel(name: "", url: URL(string: "https://example.com")!) } label: { Label("Add channel", systemImage: "plus") }
+                    Spacer()
+                }.frame(width: 380).focusSection()
+                VStack(alignment: .leading, spacing: 24) {
+                    Text(favorites ? "Favourites" : "All channels").font(.largeTitle.bold())
+                    TextField("Search channels", text: $query)
+                    if channels.isEmpty { Text("No channels. Add an authorized stream to get started.").foregroundStyle(.secondary) }
+                    ScrollView {
+                        LazyVStack(spacing: 20) {
+                            ForEach(channels) { channel in
+                                Button {
+                                    lastChannel = channel.id
+                                    playing = channel
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "play.tv")
+                                        Text(channel.name)
+                                        Spacer()
+                                        if store.library.favorites.contains(channel.id) { Image(systemName: "star.fill") }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                Button { editing = channel } label: { Image(systemName: "pencil") }.accessibilityLabel("Edit")
+                                .focused($focusedChannel, equals: channel.id)
+                                .contextMenu {
+                                    Button(store.library.favorites.contains(channel.id) ? "Remove favourite" : "Add favourite") { store.toggle(channel.id) }
+                                    if favorites {
+                                        Button("Move up") { store.move(channel.id, -1) }
+                                        Button("Move down") { store.move(channel.id, 1) }
+                                    }
+                                    Button("Edit channel") { editing = channel }
+                                }
                             }
-                        }
-                    }.padding(16)
-                }
+                        }.padding(16)
+                    }.focusSection()
+                    Text("Hold Select for channel options").font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
             }.padding(60)
-            .fullScreenCover(item: $playing) { PlayerScreen(channel: $0) }
+            .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
             .alert("Storage error", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("OK") { store.error = nil }
