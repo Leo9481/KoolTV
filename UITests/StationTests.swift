@@ -10,6 +10,8 @@ final class StationTests: XCTestCase {
         let catalogue = try await provider.catalogue(at: feed)
         let channel = try XCTUnwrap(catalogue.first)
         let player = AVPlayer(url: try await provider.playback(for: channel))
+        player.currentItem?.preferredForwardBufferDuration = 2
+        player.automaticallyWaitsToMinimizeStalling = false
         player.play()
         defer { player.pause() }
         var played = false
@@ -21,7 +23,7 @@ final class StationTests: XCTestCase {
             if player.currentItem?.status == .failed { break }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        XCTAssertTrue(played, "The synthetic live HLS stream must advance on the simulator.")
+        XCTAssertTrue(played, "Live HLS did not advance: \(String(describing: player.currentItem?.error)), status \(player.timeControlStatus.rawValue), time \(player.currentTime().seconds).")
 
         let saved = Library(channels: catalogue, favorites: [channel.id]).backup
         let object = root.appendingPathComponent("backup")

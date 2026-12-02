@@ -8,7 +8,7 @@ import time
 
 ROOT = "https://localhost:18443"
 START = time.monotonic()
-SEGMENT = Path(__file__).with_name("segment.ts").read_bytes()
+SEGMENTS = [path.read_bytes() for path in sorted(Path(__file__).parent.glob("part*.ts"))]
 
 
 class Station(BaseHTTPRequestHandler):
@@ -29,12 +29,14 @@ class Station(BaseHTTPRequestHandler):
             self.send(200, json.dumps(dict(url=ROOT + "/live.m3u8")).encode())
         elif self.path == "/live.m3u8":
             number = int((time.monotonic() - START) // 2)
-            playlist = f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{number}\n#EXT-X-DISCONTINUITY-SEQUENCE:{number}\n"
-            for index in range(number, number + 5):
-                playlist += f"#EXT-X-DISCONTINUITY\n#EXTINF:2.0,\n/segment.ts?n={index}\n"
+            playlist = f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{number}\n#EXT-X-DISCONTINUITY-SEQUENCE:{number // len(SEGMENTS)}\n"
+            for index in range(number, number + 10):
+                if index > number and index % len(SEGMENTS) == 0:
+                    playlist += "#EXT-X-DISCONTINUITY\n"
+                playlist += f"#EXTINF:2.0,\n/segment.ts?n={index}\n"
             self.send(200, playlist.encode(), "application/vnd.apple.mpegurl")
         elif self.path.startswith("/segment.ts?"):
-            self.send(200, SEGMENT, "video/mp2t")
+            self.send(200, SEGMENTS[int(self.path.partition("=")[2]) % len(SEGMENTS)], "video/mp2t")
         elif self.path == "/backup" and Station.backup is not None:
             self.send(200, Station.backup)
         else:
