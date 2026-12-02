@@ -1,0 +1,66 @@
+import XCTest
+@testable import KoolTVCore
+
+final class CoreTests: XCTestCase {
+    let source = URL(string: "https://example.invalid/catalogue")!
+    func feed(_ id: String, _ name: String, _ path: String) throws -> [Channel] {
+        try JSONProvider.parse(Data("""
+        {"version":1,"provider":"station","channels":[{"id":"\(id)","name":"\(name)","country":"IT","category":"News","stream":"https://example.invalid/\(path)"}]}
+        """.utf8))
+    }
+    func testRefreshAndRecovery() throws {
+        let first = try feed("one", "First", "old")
+        var state = Library(channels: first, favorites: ["station:one"])
+        try state.apply(feed("two", "First", "other"), from: source)
+        XCTAssertFalse(state.channels[0].available)
+        XCTAssertThrowsError(try state.apply([], from: source))
+        try state.apply(feed("one", "Renamed", "new"), from: source)
+        XCTAssertEqual(state.channels.count, 1)
+        XCTAssertEqual(state.channels[0].url?.lastPathComponent, "new")
+        XCTAssertTrue(state.channels[0].matches("NAME", country: "IT", category: "News"))
+        XCTAssertFalse(state.channels[0].matches("", country: "US", category: nil))
+        let encoded = try JSONEncoder().encode(state.backup)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("https"))
+        var recovered = Library()
+        try recovered.restore(JSONDecoder().decode(Backup.self, from: encoded), replace: true)
+        XCTAssertEqual(recovered.favorites, state.favorites)
+        XCTAssertFalse(recovered.channels[0].available)
+        try recovered.apply(first, from: source)
+        XCTAssertTrue(recovered.channels[0].available)
+    }
+
+    func testMergeAndReplace() throws {
+        let a = try feed("one", "One", "1")[0], b = try feed("two", "Two", "2")[0]
+        var state = Library(channels: [a,b], favorites: [a.id])
+        let backup = Backup(favourites: [Bookmark(b), Bookmark(a)])
+        try state.restore(backup, replace: false)
+        XCTAssertEqual(state.favorites, [a.id,b.id])
+        try state.restore(backup, replace: true)
+        XCTAssertEqual(state.favorites, [b.id,a.id])
+        XCTAssertThrowsError(try state.restore(Backup(favourites: [Bookmark(a),Bookmark(a)]), replace: true))
+        XCTAssertEqual(state.favorites, [b.id,a.id])
+    }
+    func testMigrationRotationAndCorruption() throws {
+        let id = UUID()
+        let bytes = Data("""
+        {"channels":[{"id":"\(id)","name":"Local","url":"https://example.invalid/live"}],"favorites":["\(id)"]}
+        """.utf8)
+        let old = try Library.read(bytes)
+        XCTAssertEqual(old.favorites, ["manual:" + id.uuidString])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let disk = LibraryDisk(file: dir.appendingPathComponent("library"))
+        try disk.write(old)
+        try disk.write(Library())
+        XCTAssertTrue(try Library.read(Data(contentsOf: disk.file)).favorites.isEmpty)
+        try Data([0]).write(to: disk.file)
+        XCTAssertThrowsError(try Library.read(Data(contentsOf: disk.file)))
+        XCTAssertEqual(try Library.read(Data(contentsOf: disk.previous)).favorites, old.favorites)
+        let bad = LibraryDisk(file: disk.file.appendingPathComponent("blocked"))
+        XCTAssertThrowsError(try bad.write(old))
+    }
+    func testInvalidFeed() {
+        XCTAssertThrowsError(try feed("invalid:id", "test", "url"))
+        XCTAssertThrowsError(try JSONProvider.parse(Data(#"{"version":1,"provider":"station","channels":[]}"#.utf8)))
+    }
+}

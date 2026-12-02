@@ -10,13 +10,20 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - run: swift test
       - run: brew install xcodegen
       - run: xcodegen generate
       - run: xcodebuild -project KoolTV.xcodeproj -scheme KoolTV -configuration Release -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-appletvos/KoolTV.app Payload/
-          zip -qr KoolTV.ipa Payload
+          app=Payload/KoolTV.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.kooltv.player
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = appletvos
+          test -x "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          if codesign --verify "$app" 2>/dev/null; then exit 1; fi
+          zip -qry KoolTV.ipa Payload
+          unzip -tq KoolTV.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: KoolTV-unsigned

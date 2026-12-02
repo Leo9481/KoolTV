@@ -1,54 +1,5 @@
 import SwiftUI
-import AVKit
 
-struct Channel: Codable, Identifiable {
-    var id = UUID()
-    var name: String
-    var url: URL
-}
-struct Library: Codable {
-    var channels: [Channel] = []
-    var favorites: [UUID] = []
-}
-@MainActor final class Store: ObservableObject {
-    @Published private(set) var library = Library()
-    @Published var error: String?
-    private let file = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
-    private var readable = true
-    init() {
-        do {
-            if FileManager.default.fileExists(atPath: file.path) {
-                library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: file))
-            }
-        } catch { readable = false; self.error = error.localizedDescription }
-    }
-    func save(_ next: Library) {
-        guard readable else { error = "Existing library unreadable; refusing to overwrite."; return }
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: file, options: .atomic)
-            library = next
-        } catch { self.error = error.localizedDescription }
-    }
-    func add(_ channel: Channel) {
-        var next = library
-        if let i = next.channels.firstIndex(where: { $0.id == channel.id }) { next.channels[i] = channel }
-        else { next.channels.append(channel) }
-        save(next)
-    }
-    func toggle(_ id: UUID) {
-        var next = library
-        if next.favorites.contains(id) { next.favorites.removeAll { $0 == id } }
-        else { next.favorites.append(id) }
-        save(next)
-    }
-    func move(_ id: UUID, _ offset: Int) {
-        var next = library
-        guard let i = next.favorites.firstIndex(of: id), next.favorites.indices.contains(i + offset) else { return }
-        next.favorites.swapAt(i, i + offset)
-        save(next)
-    }
-}
 @main struct KoolTVApp: App {
     @StateObject private var store = Store()
     var body: some Scene { WindowGroup { Home().environmentObject(store) } }
@@ -59,11 +10,25 @@ struct Home: View {
     @State private var query = ""
     @State private var playing: Channel?
     @State private var editing: Channel?
-    @FocusState private var focusedChannel: UUID?
-    @State private var lastChannel: UUID?
+    @FocusState private var focusedChannel: String?
+    @State private var lastChannel: String?
+    @State private var settings = false
+    @State private var country: String?
+    @State private var category: String?
+    @State private var deleting: Channel?
     var channels: [Channel] {
-        let list = favorites ? store.library.favorites.compactMap { id in store.library.channels.first { $0.id == id } } : store.library.channels
-        return query.isEmpty ? list : list.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        let library = store.library
+        let index = Dictionary(uniqueKeysWithValues: library.channels.map { ($0.id, $0) })
+        let list = favorites ? library.favorites.compactMap { index[$0] } : library.channels
+        return list.filter { $0.matches(query, country: favorites ? nil : country, category: favorites ? nil : category) }
+    }
+    func filter(_ title: String, values: [String], selection: Binding<String?>) -> some View {
+        Menu(selection.wrappedValue ?? title) {
+            Button("All") { selection.wrappedValue = nil }
+            ForEach(Array(Set(values)).sorted(), id: \.self) { value in
+                Button(value) { selection.wrappedValue = value }
+            }
+        }
     }
     var body: some View {
         NavigationStack {
@@ -72,13 +37,21 @@ struct Home: View {
                     Text("KoolTV").font(.largeTitle.bold())
                     Button { favorites = true; query = "" } label: { Label("Favourites", systemImage: favorites ? "star.fill" : "star") }
                     Button { favorites = false; query = "" } label: { Label("All channels", systemImage: "tv") }
-                    Button { editing = Channel(name: "", url: URL(string: "https://example.com")!) } label: { Label("Add channel", systemImage: "plus") }
+                    Button { editing = Channel(id: "manual:" + UUID().uuidString, name: "") } label: { Label("Add channel", systemImage: "plus") }
+                    Button("Settings") { settings = true }
                     Spacer()
                 }.frame(width: 380).focusSection()
                 VStack(alignment: .leading, spacing: 24) {
                     Text(favorites ? "Favourites" : "All channels").font(.largeTitle.bold())
                     TextField("Search channels", text: $query)
-                    if channels.isEmpty { Text("No channels. Add an authorized stream to get started.").foregroundStyle(.secondary) }
+                    if !favorites {
+                        HStack {
+                            filter("Country", values: store.library.channels.compactMap(\.country), selection: $country)
+                            filter("Category", values: store.library.channels.compactMap(\.category), selection: $category)
+                        }
+                    }
+                    if channels.isEmpty { Text("No matching channels. Browse All channels, add a stream, or configure a provider in Settings.").foregroundStyle(.secondary) }
+                    ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 20) {
                             ForEach(channels) { channel in
@@ -87,8 +60,13 @@ struct Home: View {
                                     playing = channel
                                 } label: {
                                     HStack {
-                                        Image(systemName: "play.tv")
+                                        if let logo = channel.logo {
+                                            AsyncImage(url: logo) { image in image.resizable().scaledToFit() }
+                                                placeholder: { Image(systemName: "play.tv") }
+                                                .frame(width: 76, height: 48)
+                                        } else { Image(systemName: "play.tv") }
                                         Text(channel.name)
+                                        if !channel.available { Text("Unavailable").font(.caption) }
                                         Spacer()
                                         if store.library.favorites.contains(channel.id) { Image(systemName: "star.fill") }
                                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -100,16 +78,30 @@ struct Home: View {
                                         Button("Move up") { store.move(channel.id, -1) }
                                         Button("Move down") { store.move(channel.id, 1) }
                                     }
-                                    Button("Edit channel") { editing = channel }
+                                    if channel.manual {
+                                        Button("Edit channel") { editing = channel }
+                                        Button("Delete channel") { deleting = channel }
+                                    }
                                 }
                             }
                         }.padding(16)
                     }.focusSection()
+                    .onChange(of: playing?.id) { before, after in
+                        if before != nil, after == nil, let id = lastChannel {
+                            proxy.scrollTo(id, anchor: .center)
+                            focusedChannel = id
+                        }
+                    }
+                    }
                     Text("Hold Select for channel options").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity)
             }.padding(60)
             .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
+            .fullScreenCover(isPresented: $settings) { SettingsScreen() }
+            .confirmationDialog("Delete this channel and its favourite?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("Delete", role: .destructive) { if let deleting { store.delete(deleting.id) } }
+            }
             .alert("Storage error", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("OK") { store.error = nil }
             } message: { Text(store.error ?? "") }
@@ -123,7 +115,7 @@ struct Editor: View {
     @State private var name = ""
     @State private var address = ""
     var validURL: URL? {
-        guard let u = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), u.scheme == "https", u.host != nil else { return nil }
+        guard let u = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), https(u) else { return nil }
         return u
     }
     var body: some View {
@@ -137,15 +129,6 @@ struct Editor: View {
                 if store.error == nil { dismiss() }
             }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || validURL == nil)
             Button("Cancel") { dismiss() }
-        }.padding(80).onAppear { name = channel.name; address = channel.name.isEmpty ? "" : channel.url.absoluteString }
-    }
-}
-struct PlayerScreen: View {
-    let channel: Channel
-    @State private var player: AVPlayer?
-    var body: some View {
-        VideoPlayer(player: player).ignoresSafeArea()
-            .onAppear { let p = AVPlayer(url: channel.url); player = p; p.play() }
-            .onDisappear { player?.pause(); player = nil }
+        }.padding(80).onAppear { name = channel.name; address = channel.name.isEmpty ? "" : (channel.url?.absoluteString ?? "") }
     }
 }

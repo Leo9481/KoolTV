@@ -1,0 +1,62 @@
+import SwiftUI
+
+@MainActor final class Store: ObservableObject {
+    @Published private(set) var library = Library()
+    @Published var error: String?
+    let provider: any LiveProvider
+    private let disk: LibraryDisk
+    private var readable = true
+
+    init(provider: any LiveProvider = JSONProvider()) {
+        self.provider = provider
+        disk = LibraryDisk(file: URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"))
+        let old = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
+        let manager = FileManager.default
+        for file in [disk.file, disk.previous, old] where manager.fileExists(atPath: file.path) {
+            do {
+                library = try Library.read(Data(contentsOf: file))
+                if file != disk.file { try disk.write(library) }
+                if file == disk.previous { error = "Recovered the previous saved library." }
+                readable = true
+                return
+            } catch { readable = false; self.error = "Local library could not be loaded. Restore a backup in Settings." }
+        }
+    }
+
+    @discardableResult func save(_ next: Library, recovering: Bool = false) -> Bool {
+        guard readable || recovering else { error = "Restore a backup before saving changes."; return false }
+        do {
+            try disk.write(next)
+            library = next
+            readable = true
+            error = nil
+            return true
+        } catch { self.error = "Could not save your library."; return false }
+    }
+
+    func add(_ channel: Channel) {
+        var next = library
+        if let i = next.channels.firstIndex(where: { $0.id == channel.id }) { next.channels[i] = channel }
+        else { next.channels.append(channel) }
+        save(next)
+    }
+    func delete(_ id: String) {
+        var next = library
+        next.channels.removeAll { $0.id == id && $0.manual }
+        next.favorites.removeAll { $0 == id }
+        save(next)
+    }
+    func toggle(_ id: String) {
+        var next = library
+        if next.favorites.contains(id) { next.favorites.removeAll { $0 == id } }
+        else { next.favorites.append(id) }
+        next.prune()
+        save(next)
+    }
+    func move(_ id: String, _ offset: Int) {
+        var next = library
+        guard let i = next.favorites.firstIndex(of: id), next.favorites.indices.contains(i + offset) else { return }
+        next.favorites.swapAt(i, i + offset)
+        save(next)
+    }
+}
