@@ -16,20 +16,62 @@ struct PlayerScreen: View {
 
     var body: some View {
         ZStack {
+            Color.black.ignoresSafeArea()
+
             if failure {
+                Theme.background
+
                 VStack(spacing: 24) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(Theme.accent)
                     Text(channel.available ? "Unable to play \(channel.name)." : "\(channel.name) is unavailable.")
+                        .font(.title3.bold())
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
                     if let failureDetail, !failureDetail.isEmpty {
-                        Text(failureDetail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Text(failureDetail)
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .multilineTextAlignment(.center)
                     }
-                    Button("Retry") { attempt += 1 }
-                    Button("Back to channels") { dismiss() }
-                }.padding().background(.regularMaterial)
+                    HStack(spacing: 20) {
+                        Button("Retry") { attempt += 1 }
+                            .buttonStyle(ActionPillButtonStyle(prominent: true))
+                        Button("Back to channels") { dismiss() }
+                            .buttonStyle(ActionPillButtonStyle())
+                    }
+                    .padding(.top, 8)
+                }
+                .padding(48)
+                .frame(maxWidth: 780)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(Theme.surface)
+                        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                )
             } else {
                 VideoPlayer(player: player).ignoresSafeArea()
-                if loading { ProgressView("Loading channel") }
+                if loading {
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(1.3)
+                        Text("Tuning \(channel.name)…")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 36)
+                    .padding(.vertical, 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Theme.surface.opacity(0.92))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                    )
+                }
             }
         }
+        .preferredColorScheme(.dark)
         .task(id: attempt) {
             stop()
             failure = false

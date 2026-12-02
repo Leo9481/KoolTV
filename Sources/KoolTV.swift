@@ -2,10 +2,19 @@ import SwiftUI
 
 @main struct KoolTVApp: App {
     @StateObject private var store = Store()
-    var body: some Scene { WindowGroup { Home().environmentObject(store).task { await store.loadDefaultIfNeeded() } } }
+    var body: some Scene {
+        WindowGroup {
+            Home()
+                .environmentObject(store)
+                .preferredColorScheme(.dark)
+                .task { await store.loadDefaultIfNeeded() }
+        }
+    }
 }
+
 struct Home: View {
     @EnvironmentObject var store: Store
+    @StateObject private var preview = PreviewController()
     @State private var favorites = true
     @State private var query = ""
     @State private var playing: Channel?
@@ -16,113 +25,316 @@ struct Home: View {
     @AppStorage("selectedCountry") private var country: String?
     @State private var category: String?
     @State private var deleting: Channel?
+    @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
+    @State private var lastLongPress: Date?
     @Namespace private var navigationScope
+
+    private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 28), count: 4)
+
     var channels: [Channel] {
         let library = store.library
         let activeCountry = country.flatMap { store.countries.contains($0) ? $0 : nil }
         let list = favorites ? library.favorites.compactMap { store.channelsByID[$0] } : library.channels
         return list.filter { $0.matches(query, country: favorites ? nil : activeCountry, category: favorites ? nil : category) }
     }
-    func filter(_ title: String, values: [String], selection: Binding<String?>) -> some View {
-        Menu(selection.wrappedValue ?? title) {
+
+    private func filter(_ title: String, icon: String, values: [String], selection: Binding<String?>) -> some View {
+        Menu {
             Button("All") { selection.wrappedValue = nil }
             ForEach(values, id: \.self) { value in
                 Button(value) { selection.wrappedValue = value }
             }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.callout)
+                Text(selection.wrappedValue ?? title)
+                    .font(.callout.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
+
+    private func toggleFavorite(_ channel: Channel, visible: [Channel]) {
+        let wasFavorite = store.favoriteSet.contains(channel.id)
+        if favorites, let index = visible.firstIndex(where: { $0.id == channel.id }) {
+            let rest = visible.filter { $0.id != channel.id }
+            let target = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
+            store.toggle(channel.id)
+            if store.error == nil { focusedChannel = target }
+        } else {
+            store.toggle(channel.id)
+        }
+        if store.error == nil {
+            showToast(wasFavorite ? "Removed \(channel.name) from Favourites" : "★ Added \(channel.name) to Favourites")
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            toast = message
+        }
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.25)) {
+                toast = nil
+            }
+        }
+    }
+
+    private func syncPreview(visible: [Channel]) {
+        let modalOpen = playing != nil || editing != nil || settings
+        let target = focusedChannel.flatMap { store.channelsByID[$0] }
+        preview.schedule(channel: target, provider: store.provider, enabled: !modalOpen)
+    }
+
     var body: some View {
         let visible = channels
         let starred = store.favoriteSet
+        let heroChannel = focusedChannel.flatMap { store.channelsByID[$0] } ?? visible.first
+
         NavigationStack {
-            HStack(alignment: .top, spacing: 60) {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("KoolTV").font(.largeTitle.bold())
-                    Button { favorites = true; query = "" } label: { Label("Favourites", systemImage: favorites ? "star.fill" : "star") }
-                    Button { favorites = false; query = "" } label: { Label("All channels", systemImage: "tv") }
-                        .prefersDefaultFocus(visible.isEmpty, in: navigationScope)
-                    Button { editing = Channel(id: "manual:" + UUID().uuidString, name: "") } label: { Label("Add channel", systemImage: "plus") }
-                    Button("Settings") { settings = true }
-                    Spacer()
-                }.frame(width: 380).focusSection()
-                VStack(alignment: .leading, spacing: 24) {
-                    Text(favorites ? "Favourites" : "All channels").font(.largeTitle.bold())
-                    TextField("Search channels", text: $query)
-                    if !favorites && (!store.countries.isEmpty || !store.categories.isEmpty) {
-                        HStack {
-                            if !store.countries.isEmpty { filter("Country", values: store.countries, selection: $country) }
-                            if !store.categories.isEmpty { filter("Category", values: store.categories, selection: $category) }
+            ZStack(alignment: .bottom) {
+                Theme.background
+
+                HStack(alignment: .top, spacing: 36) {
+                    // Left Sidebar
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Theme.accent)
+                                .frame(width: 14, height: 14)
+                                .shadow(color: Theme.accent.opacity(0.8), radius: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("KoolTV")
+                                    .font(.title2.weight(.black))
+                                    .foregroundStyle(.white)
+                                Text("LIVE TV")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .tracking(2)
+                                    .foregroundStyle(.white.opacity(0.45))
+                            }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 18)
+
+                        Button {
+                            favorites = true
+                            query = ""
+                        } label: {
+                            HStack {
+                                Label("Favourites", systemImage: favorites ? "star.fill" : "star")
+                                    .font(.callout.weight(.semibold))
+                                Spacer()
+                                Text("\(store.library.favorites.count)")
+                                    .font(.caption.weight(.bold))
+                                    .opacity(0.7)
+                            }
+                        }
+                        .buttonStyle(SidebarButtonStyle(selected: favorites))
+
+                        Button {
+                            favorites = false
+                            query = ""
+                        } label: {
+                            HStack {
+                                Label("All channels", systemImage: "tv")
+                                    .font(.callout.weight(.semibold))
+                                Spacer()
+                                Text("\(store.library.channels.count)")
+                                    .font(.caption.weight(.bold))
+                                    .opacity(0.7)
+                            }
+                        }
+                        .buttonStyle(SidebarButtonStyle(selected: !favorites))
+                        .prefersDefaultFocus(visible.isEmpty, in: navigationScope)
+
+                        Divider()
+                            .overlay(Theme.border)
+                            .padding(.vertical, 10)
+
+                        Button {
+                            preview.stop()
+                            editing = Channel(id: "manual:" + UUID().uuidString, name: "")
+                        } label: {
+                            Label("Add channel", systemImage: "plus.circle")
+                                .font(.callout.weight(.semibold))
+                        }
+                        .buttonStyle(SidebarButtonStyle(selected: false))
+
+                        Button {
+                            preview.stop()
+                            settings = true
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                                .font(.callout.weight(.semibold))
+                        }
+                        .buttonStyle(SidebarButtonStyle(selected: false))
+
+                        Spacer()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Press Select to watch", systemImage: "play.fill")
+                            Label(favorites ? "Hold Select for options" : "Hold Select to favourite", systemImage: "star.fill")
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.horizontal, 10)
                     }
-                    if let status = store.catalogueStatus { Text(status).font(.caption) }
-                    if visible.isEmpty {
-                        Text(favorites && store.library.favorites.isEmpty
-                             ? "Browse All channels and hold Select on a channel to add a favourite."
-                             : "No matching channels. Adjust the filters or load a catalogue in Settings.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 20) {
-                                ForEach(visible) { channel in
-                                    Button {
-                                        lastChannel = channel.id
-                                        playing = channel
-                                    } label: {
-                                        HStack {
-                                            if let logo = channel.logo {
-                                                AsyncImage(url: logo) { image in image.resizable().scaledToFit() }
-                                                    placeholder: { Image(systemName: "play.tv") }
-                                                    .frame(width: 76, height: 48)
-                                            } else {
-                                                Image(systemName: "play.tv").frame(width: 76, height: 48)
-                                            }
-                                            Text(channel.name)
-                                            if !channel.available { Text("Unavailable").font(.caption) }
-                                            Spacer()
-                                            if starred.contains(channel.id) { Image(systemName: "star.fill") }
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: 300)
+                    .padding(.vertical, 8)
+                    .focusSection()
+
+                    // Main Content Column
+                    VStack(alignment: .leading, spacing: 20) {
+                        HeroPreviewBar(
+                            channel: heroChannel,
+                            isFavorite: heroChannel.map { starred.contains($0.id) } ?? false,
+                            preview: preview
+                        )
+
+                        // Compact Search & Filter Bar
+                        HStack(spacing: 18) {
+                            TextField("Search channels", text: $query)
+                                .frame(maxWidth: 460)
+
+                            if !favorites {
+                                if !store.countries.isEmpty {
+                                    filter("Country", icon: "globe", values: store.countries, selection: $country)
+                                }
+                                if !store.categories.isEmpty {
+                                    filter("Category", icon: "tag", values: store.categories, selection: $category)
+                                }
+                            }
+
+                            Spacer()
+
+                            Text("\(visible.count) \(visible.count == 1 ? "channel" : "channels")")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(Color.white.opacity(0.06)))
+                        }
+                        .focusSection()
+
+                        if let status = store.catalogueStatus {
+                            HStack(spacing: 10) {
+                                if status.hasPrefix("Loading") { ProgressView().scaleEffect(0.7).tint(.white) }
+                                Text(status).font(.caption).foregroundStyle(.white.opacity(0.85))
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Theme.surfaceElevated))
+                        }
+
+                        if visible.isEmpty {
+                            VStack(spacing: 14) {
+                                Image(systemName: favorites ? "star.slash" : "tv.slash")
+                                    .font(.system(size: 48))
+                                    .foregroundStyle(.white.opacity(0.3))
+                                Text(favorites && store.library.favorites.isEmpty
+                                     ? "No favourites yet"
+                                     : "No matching channels")
+                                    .font(.title3.bold())
+                                    .foregroundStyle(.white.opacity(0.85))
+                                Text(favorites && store.library.favorites.isEmpty
+                                     ? "Open All channels and hold Select on any poster to add it to Favourites."
+                                     : "Adjust your search or country filter, or refresh the catalogue in Settings.")
+                                    .font(.callout)
+                                    .foregroundStyle(.white.opacity(0.55))
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ScrollViewReader { proxy in
+                                ScrollView {
+                                    LazyVGrid(columns: gridColumns, spacing: 28) {
+                                        ForEach(visible) { channel in
+                                            ChannelPosterButton(
+                                                channel: channel,
+                                                isFavorite: starred.contains(channel.id),
+                                                isPreviewing: preview.activeChannelID == channel.id && preview.state == .playing,
+                                                useContextMenu: favorites || channel.manual,
+                                                onSelect: {
+                                                    if let last = lastLongPress, Date().timeIntervalSince(last) < 0.8 {
+                                                        return
+                                                    }
+                                                    preview.stop()
+                                                    lastChannel = channel.id
+                                                    playing = channel
+                                                },
+                                                onDirectFavorite: {
+                                                    lastLongPress = Date()
+                                                    toggleFavorite(channel, visible: visible)
+                                                },
+                                                onToggleFavorite: { toggleFavorite(channel, visible: visible) },
+                                                onMoveUp: { store.move(channel.id, -1) },
+                                                onMoveDown: { store.move(channel.id, 1) },
+                                                onEdit: {
+                                                    preview.stop()
+                                                    editing = channel
+                                                },
+                                                onDelete: { deleting = channel },
+                                                inFavorites: favorites
+                                            )
+                                            .accessibilityIdentifier("channel-" + channel.id)
+                                            .prefersDefaultFocus(channel.id == visible.first?.id, in: navigationScope)
+                                            .focused($focusedChannel, equals: channel.id)
+                                        }
                                     }
-                                    .accessibilityIdentifier("channel-" + channel.id)
-                                    .prefersDefaultFocus(channel.id == visible.first?.id, in: navigationScope)
-                                    .focused($focusedChannel, equals: channel.id)
-                                    .contextMenu {
-                                        Button(starred.contains(channel.id) ? "Remove favourite" : "Add favourite") {
-                                            if favorites, let index = visible.firstIndex(where: { $0.id == channel.id }) {
-                                                let rest = visible.filter { $0.id != channel.id }
-                                                let target = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
-                                                store.toggle(channel.id)
-                                                if store.error == nil { focusedChannel = target }
-                                            } else { store.toggle(channel.id) }
-                                        }
-                                        if favorites {
-                                            Button("Move up") { store.move(channel.id, -1) }
-                                            Button("Move down") { store.move(channel.id, 1) }
-                                        }
-                                        if channel.manual {
-                                            Button("Edit channel") { editing = channel }
-                                            Button("Delete channel") { deleting = channel }
-                                        }
+                                    .padding(.horizontal, 24)
+                                    .padding(.vertical, 28)
+                                }
+                                .focusSection()
+                                .onChange(of: playing?.id) { before, after in
+                                    if before != nil, after == nil, let id = lastChannel {
+                                        proxy.scrollTo(id, anchor: .center)
+                                        focusedChannel = id
                                     }
                                 }
-                            }.padding(16)
-                        }.focusSection()
-                        .onChange(of: playing?.id) { before, after in
-                            if before != nil, after == nil, let id = lastChannel {
-                                proxy.scrollTo(id, anchor: .center)
-                                focusedChannel = id
                             }
                         }
                     }
-                    Text("Hold Select for channel options").font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity)
-            }.focusScope(navigationScope).padding(60)
+                    .frame(maxWidth: .infinity)
+                }
+                .focusScope(navigationScope)
+                .padding(.horizontal, 48)
+                .padding(.vertical, 36)
+
+                if let toast {
+                    Text(toast)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(
+                            Capsule()
+                                .fill(Theme.surfaceElevated.opacity(0.96))
+                                .overlay(Capsule().strokeBorder(Theme.gold.opacity(0.55), lineWidth: 1.5))
+                        )
+                        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+                        .padding(.bottom, 36)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: focusedChannel) { _, _ in syncPreview(visible: visible) }
+            .onChange(of: playing?.id) { _, _ in syncPreview(visible: visible) }
+            .onChange(of: editing?.id) { _, _ in syncPreview(visible: visible) }
+            .onChange(of: settings) { _, _ in syncPreview(visible: visible) }
             .onChange(of: store.countries) { _, next in
                 if !next.isEmpty, let selected = country, !next.contains(selected) { country = nil }
             }
             .onChange(of: store.categories) { _, next in
                 if let selected = category, !next.contains(selected) { category = nil }
             }
+            .onDisappear { preview.stop() }
             .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
             .fullScreenCover(isPresented: $settings) { SettingsScreen() }
@@ -135,6 +347,129 @@ struct Home: View {
         }
     }
 }
+
+private struct ChannelPosterButton: View {
+    let channel: Channel
+    let isFavorite: Bool
+    let isPreviewing: Bool
+    let useContextMenu: Bool
+    let onSelect: () -> Void
+    let onDirectFavorite: () -> Void
+    let onToggleFavorite: () -> Void
+    let onMoveUp: () -> Void
+    let onMoveDown: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    let inFavorites: Bool
+
+    var body: some View {
+        let accent = Theme.accentColor(for: channel)
+        let monogram = Theme.monogram(for: channel.name)
+
+        let button = Button(action: onSelect) {
+            ZStack {
+                // Subtle broadcast monogram watermark
+                Text(monogram)
+                    .font(.system(size: 86, weight: .black, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.06))
+                    .offset(x: 56, y: 34)
+
+                VStack(spacing: 0) {
+                    // Top metadata row
+                    HStack {
+                        if isPreviewing {
+                            HStack(spacing: 5) {
+                                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                                Text("LIVE")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.black.opacity(0.55)))
+                        } else if let country = channel.country {
+                            Text(country)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Color.black.opacity(0.35)))
+                        }
+
+                        Spacer()
+
+                        if isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.gold)
+                                .shadow(color: Theme.gold.opacity(0.6), radius: 6)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    // Centered channel title (or logo + title)
+                    VStack(spacing: 8) {
+                        if let logo = channel.logo {
+                            AsyncImage(url: logo) { image in
+                                image.resizable().scaledToFit()
+                            } placeholder: {
+                                EmptyView()
+                            }
+                            .frame(height: 44)
+                        }
+
+                        Text(channel.name)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.82)
+                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+
+                        if !channel.available {
+                            Text("Unavailable")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.red.opacity(0.95))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.black.opacity(0.45)))
+                        }
+                    }
+                    .padding(.horizontal, 6)
+
+                    Spacer(minLength: 8)
+                }
+                .padding(16)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 190)
+        }
+        .buttonStyle(PosterCardButtonStyle(accent: accent))
+
+        if useContextMenu {
+            button.contextMenu {
+                Button(isFavorite ? "Remove favourite" : "Add favourite", action: onToggleFavorite)
+                if inFavorites {
+                    Button("Move up", action: onMoveUp)
+                    Button("Move down", action: onMoveDown)
+                }
+                if channel.manual {
+                    Button("Edit channel", action: onEdit)
+                    Button("Delete channel", action: onDelete)
+                }
+            }
+        } else {
+            button.simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.6).onEnded { _ in
+                    onDirectFavorite()
+                }
+            )
+        }
+    }
+}
+
 struct Editor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
@@ -147,17 +482,53 @@ struct Editor: View {
         return u
     }
     var body: some View {
-        VStack(spacing: 30) {
-            Text("Channel details").font(.largeTitle)
-            TextField("Channel name", text: $name)
-            TextField("Authorized HTTPS stream URL", text: $address)
-            if let error = store.error { Text(error).foregroundStyle(.red) }
-            Button("Save") {
-                guard let url = validURL, !trimmedName.isEmpty else { return }
-                store.add(Channel(id: channel.id, name: trimmedName, url: url))
-                if store.error == nil { dismiss() }
-            }.disabled(trimmedName.isEmpty || validURL == nil)
-            Button("Cancel") { dismiss() }
-        }.padding(80).onAppear { name = channel.name; address = channel.name.isEmpty ? "" : (channel.url?.absoluteString ?? "") }
+        ZStack {
+            Theme.background
+
+            VStack(alignment: .leading, spacing: 26) {
+                Text(channel.name.isEmpty ? "Add Channel" : "Edit Channel")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(.white)
+
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Stream details")
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.7))
+                    TextField("Channel name", text: $name)
+                    TextField("Authorized HTTPS stream URL", text: $address)
+                    if let error = store.error {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .padding(32)
+                .background(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Theme.surface)
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                )
+
+                HStack(spacing: 20) {
+                    Button("Save") {
+                        guard let url = validURL, !trimmedName.isEmpty else { return }
+                        store.add(Channel(id: channel.id, name: trimmedName, url: url))
+                        if store.error == nil { dismiss() }
+                    }
+                    .buttonStyle(ActionPillButtonStyle(prominent: true))
+                    .disabled(trimmedName.isEmpty || validURL == nil)
+
+                    Button("Cancel") { dismiss() }
+                        .buttonStyle(ActionPillButtonStyle())
+                }
+            }
+            .frame(maxWidth: 960)
+            .padding(64)
+        }
+        .preferredColorScheme(.dark)
+        .onAppear {
+            name = channel.name
+            address = channel.name.isEmpty ? "" : (channel.url?.absoluteString ?? "")
+        }
     }
 }

@@ -123,3 +123,29 @@ This file documents every individual change made so any item (or the entire bran
 
 1. Added `testKoolLiveSkipsMalformedItems()` verifying that malformed items are skipped while valid items are trimmed and loaded.
 2. Added `testStoreStartFreshPreservesCorruptedFile()` verifying `needsRecovery`, `store.reset()`, preservation of `library.json.corrupted`, subsequent saves, and cached `countries`/`categories` indexes.
+
+---
+
+## 8. UI Overhaul, Poster Grid & Live Preview (`feat/ui-overhaul-and-preview`)
+
+1. **`Sources/Theme.swift` (new)**
+   - Deep obsidian dark cinema palette (`Theme.background`, `Theme.surface`, `Theme.surfaceElevated`, `Theme.accent`, `Theme.gold`), deterministic per-channel broadcast accent colors (`Theme.accentColor(for:)`), and 2-character monograms (`Theme.monogram(for:)`).
+   - Custom tvOS focusable `ButtonStyle`s: `PosterCardButtonStyle`, `SidebarButtonStyle`, and `ActionPillButtonStyle` with spring focus elevation, luminous focus borders, and ambient shadows.
+
+2. **`Sources/PreviewPlayer.swift` (new)**
+   - Non-focusable `AVPlayerLayer` wrapper (`PreviewVideoLayer`) so live preview never captures tvOS D-pad focus.
+   - `PreviewController` with a 3-second debounce timer: staying focused on a channel for 3 seconds resolves and plays its stream in the top-right 16:9 mini-player, and immediately stops when focus moves away or any modal/player opens.
+   - `HeroPreviewBar` displaying the focused channel's monogram badge, title, country/category pills, live status, and 16:9 mini-player preview.
+
+3. **`Sources/KoolTV.swift`**
+   - Replaced the vertical list of default grey tvOS pills with a 4-column `LazyVGrid` of dark broadcast poster cards (`ChannelPosterButton`) featuring centered channel titles, subtle monogram watermarks, country/LIVE pills, and gold favourite stars.
+   - Redesigned the left navigation sidebar (`300pt`) with live wordmark, favourite/all counts, and remote-control hints.
+   - On **All channels** (non-manual channels), holding Select now directly adds or removes a channel from Favourites with a floating toast confirmation instead of opening a 1-option menu. **Favourites** (reorder/remove) and manual channels (edit/delete) retain their multi-option context menu.
+   - Gave `Editor` an opaque dark cinema backdrop (`Theme.background`) and elevated card container so it no longer bleeds transparently over the channel list.
+
+4. **`Sources/SettingsScreen.swift` & `Sources/PlayerScreen.swift`**
+   - Added opaque dark cinema backdrops (`Theme.background` / `Color.black`) and grouped card sections so Settings and Player error screens are crisp and fully legible.
+
+5. **`Package.swift` & `UITests/RemoteTests.swift`**
+   - Excluded tvOS-only `Theme.swift` and `PreviewPlayer.swift` from the macOS SwiftPM `KoolTVCore` target.
+   - Updated `RemoteTests.testRemoteChannelRoundTrip` to press `.right` between the first two poster cards in the 4-column grid.
