@@ -4,9 +4,15 @@ import SwiftUI
     @Published private(set) var library = Library()
     @Published var error: String?
     @Published private(set) var catalogueStatus: String?
+    private(set) var channelsByID: [String: Channel] = [:]
+    private(set) var favoriteSet: Set<String> = []
+    private(set) var countries: [String] = []
+    private(set) var categories: [String] = []
+    var needsRecovery: Bool { !readable }
     let provider: any LiveProvider
     private let disk: LibraryDisk
     private var readable = true
+    private var currentFileTrusted = false
 
     init(provider: any LiveProvider = JSONProvider(),
          file: URL = URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"),
@@ -17,19 +23,34 @@ import SwiftUI
         if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") {
             let channels = [Channel(id: "test:one", name: "One"), Channel(id: "test:two", name: "Two")]
             library = Library(channels: channels, favorites: channels.map(\.id))
+            rebuildIndexes()
             return
         }
         #endif
         let manager = FileManager.default
         for file in [disk.file, disk.previous, legacy] where manager.fileExists(atPath: file.path) {
             do {
-                library = try Library.read(Data(contentsOf: file))
-                if file != disk.file { try disk.write(library) }
+                let loaded = try Library.read(Data(contentsOf: file))
+                if file != disk.file { try disk.write(loaded) }
+                library = loaded
+                rebuildIndexes()
                 if file == disk.previous { error = "Recovered the previous saved library." }
                 readable = true
+                currentFileTrusted = true
                 return
-            } catch { readable = false; self.error = "Local library could not be loaded. Restore a backup in Settings." }
+            } catch {
+                readable = false
+                currentFileTrusted = false
+                self.error = "Local library could not be loaded. Restore a backup or start fresh in Settings."
+            }
         }
+    }
+
+    private func rebuildIndexes() {
+        channelsByID = Dictionary(library.channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        favoriteSet = Set(library.favorites)
+        countries = Array(Set(library.channels.compactMap(\.country))).sorted()
+        categories = Array(Set(library.channels.compactMap(\.category))).sorted()
     }
 
     func loadDefaultIfNeeded() async {
@@ -45,7 +66,10 @@ import SwiftUI
             if library.source == nil {
                 var next = library
                 try next.apply(channels, from: KoolLive.catalogueURL)
-                save(next)
+                if !save(next) {
+                    catalogueStatus = error ?? "Could not save Kool.to channels."
+                    return
+                }
             }
             catalogueStatus = nil
         } catch {
@@ -53,13 +77,33 @@ import SwiftUI
         }
     }
 
-    @discardableResult func save(_ next: Library, recovering: Bool = false) -> Bool {
-        guard readable || recovering else { error = "Restore a backup before saving changes."; return false }
+    @discardableResult func reset() -> Bool {
         do {
-            try disk.write(next)
+            try disk.preserveCorrupted()
+            let fresh = Library()
+            try disk.write(fresh, trustedCurrent: false)
+            library = fresh
+            rebuildIndexes()
+            readable = true
+            currentFileTrusted = true
+            error = nil
+            catalogueStatus = nil
+            return true
+        } catch {
+            self.error = "Could not reset your library."
+            return false
+        }
+    }
+
+    @discardableResult func save(_ next: Library, recovering: Bool = false) -> Bool {
+        guard readable || recovering else { error = "Restore a backup or start fresh in Settings before saving changes."; return false }
+        do {
+            try disk.write(next, trustedCurrent: currentFileTrusted && !recovering)
             library = next
+            rebuildIndexes()
             if next.source != nil { catalogueStatus = nil }
             readable = true
+            currentFileTrusted = true
             error = nil
             return true
         } catch { self.error = "Could not save your library."; return false }

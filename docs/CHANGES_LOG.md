@@ -1,0 +1,125 @@
+# Change Log — Reliability, Playback & Performance Fixes
+
+**Base revision:** `784d436` (`main`)  
+**Branch:** `fix/reliability-and-performance`
+
+This file documents every individual change made so any item (or the entire branch) can be easily reviewed or reverted.
+
+- **Revert everything at once:** `git revert <commit-sha>` (or close the PR without merging).
+- **Revert a single file:** `git checkout 784d436 -- <path/to/file>`
+
+---
+
+## 1. `Sources/Library.swift`
+
+1. **`Library.backup` — Safe dictionary construction**
+   - **Before:** `Dictionary(uniqueKeysWithValues: channels.map { ($0.id, $0) })`
+   - **After:** `Dictionary(channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })`
+   - **Why:** Prevents a fatal crash if a provider ever supplies duplicate channel IDs.
+
+2. **`Library.apply(_:from:)` — Deduplicate incoming catalogue**
+   - **Before:** Appended `catalogue` directly without deduplicating by `id`.
+   - **After:** Deduplicates `catalogue` preserving first occurrence before checking empty and replacing non-manual channels.
+   - **Why:** Prevents duplicate IDs from failing subsequent `Library.validate()` checks.
+
+3. **`Library.validate()` — Extracted in-memory validation**
+   - **Before:** Invariant checks lived inline inside `Library.read(_:)`, forcing `LibraryDisk.write` to re-decode JSON (`_ = try Library.read(bytes)`) on every save.
+   - **After:** Extracted `Library.validate()` and called it from both `Library.read(_:)` and `LibraryDisk.write(_:trustedCurrent:)`.
+   - **Why:** Eliminates a full 10,000+ channel JSON decode on every favourite star/reorder while keeping the exact same validation guarantees.
+
+4. **`LibraryDisk.preserveCorrupted()` & `LibraryDisk.corrupted`**
+   - **Before:** No helper existed to preserve unreadable local files before resetting.
+   - **After:** Added `corrupted` URL (`library.json.corrupted`) and `preserveCorrupted()`, which atomically copies any existing `file` / `previous` files to `.corrupted` backups.
+   - **Why:** Supports the confirmed **Start fresh** recovery action without destroying the damaged file.
+
+5. **`LibraryDisk.write(_:trustedCurrent:)` — Skip redundant previous-file decode when trusted**
+   - **Before:** Always read `file`, decoded the entire JSON via `Library.read(current)`, and wrote `previous`.
+   - **After:** Added `trustedCurrent: Bool = false` (defaulting to `false` so standalone callers and existing tests behave identically). When `Store` knows `file` is already valid, it rotates `file` to `previous` without re-decoding 10,000+ channels on the main thread.
+   - **Why:** Eliminates the second full JSON decode on every favourite toggle/reorder while preserving atomic `.previous` rotation and exact error reporting.
+
+---
+
+## 2. `Sources/Store.swift`
+
+1. **Cached derived indexes (`channelsByID`, `favoriteSet`, `countries`, `categories`)**
+   - **Before:** `Home.body` rebuilt channel dictionaries, favourite sets, and sorted country/category arrays on every SwiftUI render / D-pad focus change.
+   - **After:** Added `rebuildIndexes()` on `Store`, called in `init`, `save`, and `reset`.
+   - **Why:** Avoids O(N log N) work across 10,000+ channels on every focus move.
+
+2. **`Store.init` — Atomic in-memory assignment on recovery**
+   - **Before:** Assigned `library = try Library.read(...)` before `if file != disk.file { try disk.write(library) }`, leaving `library` mutated if the write threw.
+   - **After:** Decodes into a local `loaded` constant and assigns `library = loaded` only after any migration/recovery write succeeds. Also tracks `currentFileTrusted`.
+   - **Why:** Prevents inconsistent in-memory state if writing back a recovered file fails.
+
+3. **`Store.loadDefaultIfNeeded()` — Respect `save(next)` result**
+   - **Before:** Ignored the `Bool` return value of `save(next)` and unconditionally cleared `catalogueStatus = nil`.
+   - **After:** Checks `if !save(next)` and surfaces `error ?? "Could not save Kool.to channels."` in `catalogueStatus`.
+   - **Why:** Prevents silently swallowing a storage error during first-launch catalogue load.
+
+4. **`Store.reset()` & `Store.needsRecovery` — "Start fresh" recovery**
+   - **Before:** If all local copies were unreadable and the user had no external backup URL, `readable` stayed `false` permanently and all saves were blocked.
+   - **After:** Added `needsRecovery` (`!readable`) and `reset()`, which preserves damaged files via `disk.preserveCorrupted()`, writes a fresh `Library()`, and restores `readable = true`.
+   - **Why:** Gives users without an external backup a safe, confirmed way to recover.
+
+---
+
+## 3. `Sources/Provider.swift`
+
+1. **`Transport.request(_:upload:)` — Streaming 8 MB download cap**
+   - **Before:** Used `session.data(for:)` and checked `data.count <= 8_000_000` only *after* downloading the full response into memory.
+   - **After:** Uses `session.bytes(for:)`, rejects `http.expectedContentLength > Int64(maxBytes)` up front, and aborts immediately if streamed bytes reach `maxBytes` (`8_000_000`).
+   - **Why:** Prevents OOM if a catalogue or backup URL accidentally points to a large file or live stream.
+
+2. **`JSONProvider.playback(for:)` & `KoolLive.isResolver(_:)` — Case-insensitive scheme/host validation**
+   - **Before:** Checked `url.scheme == "http"` / `url.host != nil` / `url.host == "kool.to"` case-sensitively without rejecting empty hosts.
+   - **After:** Uses `.lowercased()` comparisons and `!(url.host ?? "").isEmpty`, matching `https(_:)` in `Library.swift`.
+
+3. **`KoolLive.load(fetch:)` — Skip malformed entries & bound pagination**
+   - **Before:** Made `Page.Item` fields non-optional and threw `LibraryError.invalid` on any single malformed channel, aborting the entire catalogue; had no maximum page count.
+   - **After:** Made `Page.Item` fields optional, trims channel names, skips invalid individual entries (`continue`), and caps pagination at `KoolLive.maxPages = 500`.
+   - **Why:** Prevents a single unexpected upstream entry from emptying the entire catalogue on a fresh install, and bounds runaway pagination.
+
+---
+
+## 4. `Sources/PlayerScreen.swift`
+
+1. **Stop and unmount `VideoPlayer` on failure**
+   - **Before:** Rendered `VideoPlayer(player: player)` behind the `failure` overlay in a `ZStack` without calling `stop()`.
+   - **After:** Conditionally renders either the `failure` overlay or `VideoPlayer` + `ProgressView`, and calls `fail(_:)` (which invokes `stop()`) on any playback failure.
+   - **Why:** Prevents `AVPlayerViewController` from capturing tvOS remote focus away from **Retry** and **Back to channels** when a stream fails mid-playback.
+
+2. **`AVAudioSession` setup & diagnostic error details**
+   - **Before:** Did not configure `AVAudioSession`; ignored `active.status == .failed`; showed only `"Unable to play <name>."` with no error detail.
+   - **After:** Sets `AVAudioSession` category `.playback` (mode `.moviePlayback`), observes `active.publisher(for: \.status)`, and displays `failureDetail` (localized error description) on the error overlay.
+   - **Why:** Improves audio routing reliability on Apple TV and makes stream/network failures diagnosable.
+
+---
+
+## 5. `Sources/KoolTV.swift`
+
+1. **`Home` — Use cached `Store` indexes, hide empty filters, clear stale filters, align icons**
+   - **Before:** Rebuilt `Dictionary`, `Set`, and sorted filter arrays in `Home.body`; showed an empty **Category** menu; kept stale `country`/`category` selections after catalogue changes; omitted `.frame(width: 76, height: 48)` on the fallback SF Symbol icon.
+   - **After:** Reads `store.channelsByID`, `store.favoriteSet`, `store.countries`, and `store.categories`; hides empty filter menus; resets `country`/`category` via `.onChange` when no longer present; gives the fallback icon the same `76×48` frame.
+
+2. **`Editor` — Trim channel name and surface save errors**
+   - **Before:** Trimmed `name` only in `.disabled(...)` (saving untrimmed text) and had no error display inside the `.fullScreenCover` when `store.add` failed.
+   - **After:** Saves `trimmedName` and displays `store.error` in red inside `Editor`.
+
+---
+
+## 6. `Sources/SettingsScreen.swift`
+
+1. **Trim whitespace on `source` and `address` URLs**
+   - **Before:** Passed raw `source` and `address` strings to `URL(string:)`, causing trailing spaces from Apple TV Remote keyboard/dictation to silently disable buttons.
+   - **After:** Added `sourceURL` and `backupURL` computed properties that trim whitespace and newlines before validating `https(...)`.
+
+2. **Confirmed "Start fresh…" recovery action**
+   - **Before:** No UI option to reset an unreadable local library without an external backup.
+   - **After:** When `store.needsRecovery` is `true`, displays a **Start fresh…** destructive button with a `.confirmationDialog` that calls `store.reset()`.
+
+---
+
+## 7. `Tests/CoreTests.swift`
+
+1. Added `testKoolLiveSkipsMalformedItems()` verifying that malformed items are skipped while valid items are trimmed and loaded.
+2. Added `testStoreStartFreshPreservesCorruptedFile()` verifying `needsRecovery`, `store.reset()`, preservation of `library.json.corrupted`, subsequent saves, and cached `countries`/`categories` indexes.
