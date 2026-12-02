@@ -1,0 +1,24 @@
+name: Build tvOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -project KoolTV.xcodeproj -scheme KoolTV -configuration Release -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-appletvos/KoolTV.app Payload/
+          zip -qr KoolTV.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KoolTV-unsigned
+          path: KoolTV.ipa
+          if-no-files-found: error
