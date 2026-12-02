@@ -71,6 +71,7 @@ struct Home: View {
                                         if store.library.favorites.contains(channel.id) { Image(systemName: "star.fill") }
                                     }.frame(maxWidth: .infinity, alignment: .leading)
                                 }
+                                .accessibilityIdentifier("channel-" + channel.id)
                                 .focused($focusedChannel, equals: channel.id)
                                 .contextMenu {
                                     Button(store.library.favorites.contains(channel.id) ? "Remove favourite" : "Add favourite") { store.toggle(channel.id) }

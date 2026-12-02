@@ -13,3 +13,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: KoolTV
         SWIFT_VERSION: "5.0"
+  KoolTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [UITests]
+    dependencies:
+      - target: KoolTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kooltv.player.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  KoolTV:
+    build:
+      targets:
+        KoolTV: all
+    test:
+      targets: [KoolTVUITests]

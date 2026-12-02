@@ -10,6 +10,13 @@ import SwiftUI
     init(provider: any LiveProvider = JSONProvider()) {
         self.provider = provider
         disk = LibraryDisk(file: URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"))
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") {
+            let channels = [Channel(id: "test:one", name: "One"), Channel(id: "test:two", name: "Two")]
+            library = Library(channels: channels, favorites: channels.map(\.id))
+            return
+        }
+        #endif
         let old = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
         let manager = FileManager.default
         for file in [disk.file, disk.previous, old] where manager.fileExists(atPath: file.path) {
