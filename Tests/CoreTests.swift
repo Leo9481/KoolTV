@@ -108,4 +108,42 @@ extension CoreTests {
         XCTAssertNil(channels.first?.url)
         XCTAssertTrue(KoolLive.isResolver(try XCTUnwrap(channels.first?.resolver)))
     }
+
+    func testKoolLiveSkipsMalformedItems() async throws {
+        let channels = try await KoolLive.load { _ in
+            Data(#"""
+            {"items":[
+                {"id":"bad:id","name":"Bad","type":"live","url":"https://kool.to/live/play/1"},
+                {"id":"2","name":"WrongHost","type":"live","url":"https://example.invalid/live/play/2"},
+                {"id":"17","name":"  Valid  ","type":"live","tags":["Germany"],"url":"https://kool.to/live/play/17"}
+            ]}
+            """#.utf8)
+        }
+        XCTAssertEqual(channels.map(\.id), ["kool-live:17"])
+        XCTAssertEqual(channels.first?.name, "Valid")
+    }
+
+    @MainActor
+    func testStoreStartFreshPreservesCorruptedFile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("library.json")
+        let legacy = directory.appendingPathComponent("legacy.json")
+        let damaged = Data("corrupted-bytes".utf8)
+        try damaged.write(to: file)
+
+        let store = Store(file: file, legacy: legacy)
+        XCTAssertTrue(store.needsRecovery)
+        XCTAssertTrue(store.reset())
+        XCTAssertFalse(store.needsRecovery)
+        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("corrupted")), damaged)
+
+        let one = try feed("one", "One", "1")[0]
+        store.add(one)
+        XCTAssertNil(store.error)
+        XCTAssertEqual(store.library.channels.map(\.id), [one.id])
+        XCTAssertEqual(store.countries, ["IT"])
+        XCTAssertEqual(store.categories, ["News"])
+    }
 }

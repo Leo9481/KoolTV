@@ -6,6 +6,7 @@ protocol LiveProvider {
 }
 
 enum Transport {
+    static let maxBytes = 8_000_000
     private static let session = URLSession(configuration: .ephemeral)
 
     static func request(_ address: URL, upload: Data? = nil) async throws -> Data {
@@ -17,9 +18,15 @@ enum Transport {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("*", forHTTPHeaderField: "If-None-Match")
         }
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, https(http.url), (200..<300).contains(http.statusCode),
-              data.count <= 8_000_000 else { throw LibraryError.network }
+              http.expectedContentLength <= Int64(maxBytes) else { throw LibraryError.network }
+        var data = Data()
+        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        for try await byte in bytes {
+            if data.count >= maxBytes { throw LibraryError.network }
+            data.append(byte)
+        }
         return data
     }
 }
@@ -58,8 +65,8 @@ struct JSONProvider: LiveProvider {
             let data = try await Transport.request(resolver)
             let url = try JSONDecoder().decode(Resolution.self, from: data).url
             let providerMedia = channel.id.hasPrefix("kool-live:") &&
-                KoolLive.isResolver(resolver) && url.scheme == "http" && url.host != nil &&
-                url.user == nil && url.password == nil
+                KoolLive.isResolver(resolver) && url.scheme?.lowercased() == "http" &&
+                !(url.host ?? "").isEmpty && url.user == nil && url.password == nil
             guard https(url) || providerMedia else { throw LibraryError.invalid }
             return url
         }
@@ -70,16 +77,17 @@ struct JSONProvider: LiveProvider {
 
 enum KoolLive {
     static let catalogueURL = URL(string: "https://kool.to/live/catalog/live/channels.json")!
+    static let maxPages = 500
     private static let resolveURL = URL(string: "https://kool.to/live/resolve")!
 
     static func isResolver(_ url: URL) -> Bool {
-        url.scheme == "https" && url.host == "kool.to" && url.port == nil && url.path == resolveURL.path
+        url.scheme?.lowercased() == "https" && url.host?.lowercased() == "kool.to" &&
+            url.port == nil && url.path == resolveURL.path
     }
 
     private struct Page: Decodable {
         struct Item: Decodable {
-            let id, name, type: String
-            let url: URL
+            let id, name, type, url: String?
             let tags: [String]?
         }
         let items: [Item]
@@ -95,16 +103,19 @@ enum KoolLive {
             try Task.checkCancellation()
             let page = try JSONDecoder().decode(Page.self, from: await fetch(address))
             for item in page.items where item.type == "live" {
-                guard token(item.id), !item.name.isEmpty, https(item.url), item.url.host == "kool.to",
-                      item.url.path.hasPrefix("/live/play/") else { throw LibraryError.invalid }
-                if ids.insert(item.id).inserted {
-                    let resolver = resolveURL.appending(queryItems: [URLQueryItem(name: "url", value: item.url.absoluteString)])
-                    channels.append(Channel(id: "kool-live:" + item.id, name: item.name, country: item.tags?.first,
+                guard let id = item.id, token(id),
+                      let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+                      let rawURL = item.url, let url = URL(string: rawURL),
+                      https(url), url.host?.lowercased() == "kool.to",
+                      url.path.hasPrefix("/live/play/") else { continue }
+                if ids.insert(id).inserted {
+                    let resolver = resolveURL.appending(queryItems: [URLQueryItem(name: "url", value: url.absoluteString)])
+                    channels.append(Channel(id: "kool-live:" + id, name: name, country: item.tags?.first,
                                             resolver: resolver))
                 }
             }
             guard let cursor = page.nextCursor, !cursor.isEmpty else { break }
-            guard cursors.insert(cursor).inserted, !page.items.isEmpty else { throw LibraryError.invalid }
+            guard cursors.count < maxPages, cursors.insert(cursor).inserted, !page.items.isEmpty else { throw LibraryError.invalid }
             address = catalogueURL.appending(queryItems: [URLQueryItem(name: "cursor", value: cursor)])
         }
         guard !channels.isEmpty else { throw LibraryError.empty }

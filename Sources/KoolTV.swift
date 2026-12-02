@@ -13,27 +13,27 @@ struct Home: View {
     @FocusState private var focusedChannel: String?
     @State private var lastChannel: String?
     @State private var settings = false
-    @State private var country: String?
+    @AppStorage("selectedCountry") private var country: String?
     @State private var category: String?
     @State private var deleting: Channel?
     @Namespace private var navigationScope
     var channels: [Channel] {
         let library = store.library
-        let index = Dictionary(uniqueKeysWithValues: library.channels.map { ($0.id, $0) })
-        let list = favorites ? library.favorites.compactMap { index[$0] } : library.channels
-        return list.filter { $0.matches(query, country: favorites ? nil : country, category: favorites ? nil : category) }
+        let activeCountry = country.flatMap { store.countries.contains($0) ? $0 : nil }
+        let list = favorites ? library.favorites.compactMap { store.channelsByID[$0] } : library.channels
+        return list.filter { $0.matches(query, country: favorites ? nil : activeCountry, category: favorites ? nil : category) }
     }
     func filter(_ title: String, values: [String], selection: Binding<String?>) -> some View {
         Menu(selection.wrappedValue ?? title) {
             Button("All") { selection.wrappedValue = nil }
-            ForEach(Array(Set(values)).sorted(), id: \.self) { value in
+            ForEach(values, id: \.self) { value in
                 Button(value) { selection.wrappedValue = value }
             }
         }
     }
     var body: some View {
         let visible = channels
-        let starred = Set(store.library.favorites)
+        let starred = store.favoriteSet
         NavigationStack {
             HStack(alignment: .top, spacing: 60) {
                 VStack(alignment: .leading, spacing: 28) {
@@ -48,10 +48,10 @@ struct Home: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(favorites ? "Favourites" : "All channels").font(.largeTitle.bold())
                     TextField("Search channels", text: $query)
-                    if !favorites {
+                    if !favorites && (!store.countries.isEmpty || !store.categories.isEmpty) {
                         HStack {
-                            filter("Country", values: store.library.channels.compactMap(\.country), selection: $country)
-                            filter("Category", values: store.library.channels.compactMap(\.category), selection: $category)
+                            if !store.countries.isEmpty { filter("Country", values: store.countries, selection: $country) }
+                            if !store.categories.isEmpty { filter("Category", values: store.categories, selection: $category) }
                         }
                     }
                     if let status = store.catalogueStatus { Text(status).font(.caption) }
@@ -74,7 +74,9 @@ struct Home: View {
                                                 AsyncImage(url: logo) { image in image.resizable().scaledToFit() }
                                                     placeholder: { Image(systemName: "play.tv") }
                                                     .frame(width: 76, height: 48)
-                                            } else { Image(systemName: "play.tv") }
+                                            } else {
+                                                Image(systemName: "play.tv").frame(width: 76, height: 48)
+                                            }
                                             Text(channel.name)
                                             if !channel.available { Text("Unavailable").font(.caption) }
                                             Spacer()
@@ -115,6 +117,12 @@ struct Home: View {
                     Text("Hold Select for channel options").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity)
             }.focusScope(navigationScope).padding(60)
+            .onChange(of: store.countries) { _, next in
+                if !next.isEmpty, let selected = country, !next.contains(selected) { country = nil }
+            }
+            .onChange(of: store.categories) { _, next in
+                if let selected = category, !next.contains(selected) { category = nil }
+            }
             .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
             .fullScreenCover(isPresented: $settings) { SettingsScreen() }
@@ -133,6 +141,7 @@ struct Editor: View {
     let channel: Channel
     @State private var name = ""
     @State private var address = ""
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var validURL: URL? {
         guard let u = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)), https(u) else { return nil }
         return u
@@ -142,11 +151,12 @@ struct Editor: View {
             Text("Channel details").font(.largeTitle)
             TextField("Channel name", text: $name)
             TextField("Authorized HTTPS stream URL", text: $address)
+            if let error = store.error { Text(error).foregroundStyle(.red) }
             Button("Save") {
-                guard let url = validURL else { return }
-                store.add(Channel(id: channel.id, name: name, url: url))
+                guard let url = validURL, !trimmedName.isEmpty else { return }
+                store.add(Channel(id: channel.id, name: trimmedName, url: url))
                 if store.error == nil { dismiss() }
-            }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || validURL == nil)
+            }.disabled(trimmedName.isEmpty || validURL == nil)
             Button("Cancel") { dismiss() }
         }.padding(80).onAppear { name = channel.name; address = channel.name.isEmpty ? "" : (channel.url?.absoluteString ?? "") }
     }

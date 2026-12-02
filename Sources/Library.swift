@@ -61,7 +61,7 @@ struct Library: Codable {
     var source: URL?
 
     var backup: Backup {
-        let index = Dictionary(uniqueKeysWithValues: channels.map { ($0.id, $0) })
+        let index = Dictionary(channels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return Backup(favourites: favorites.compactMap { index[$0].map(Bookmark.init) })
     }
 
@@ -83,15 +83,24 @@ struct Library: Codable {
     }
 
     mutating func apply(_ catalogue: [Channel], from address: URL) throws {
-        guard !catalogue.isEmpty else { throw LibraryError.empty }
-        let incoming = Set(catalogue.map(\.id))
+        var seen = Set<String>()
+        let unique = catalogue.filter { seen.insert($0.id).inserted }
+        guard !unique.isEmpty else { throw LibraryError.empty }
+        let incoming = Set(unique.map(\.id))
         let kept = Set(favorites)
         channels = channels.compactMap { old in
             if old.manual { return old }
             guard kept.contains(old.id), !incoming.contains(old.id) else { return nil }
             return Channel(id: old.id, name: old.name, country: old.country, category: old.category)
-        } + catalogue
+        } + unique
         source = address
+    }
+
+    func validate() throws {
+        let ids = Set(channels.map(\.id))
+        guard ids.count == channels.count, Set(favorites).isSubset(of: ids),
+              Set(favorites).count == favorites.count else { throw LibraryError.invalid }
+        try Backup(favourites: channels.map(Bookmark.init)).validate()
     }
 
     static func read(_ data: Data) throws -> Library {
@@ -112,10 +121,7 @@ struct Library: Codable {
                 Channel(id: "manual:" + $0.id.uuidString, name: $0.name, url: $0.url)
             }, favorites: old.favorites.map { "manual:" + $0.uuidString })
         }
-        let ids = Set(value.channels.map(\.id))
-        guard ids.count == value.channels.count, Set(value.favorites).isSubset(of: ids),
-              Set(value.favorites).count == value.favorites.count else { throw LibraryError.invalid }
-        try Backup(favourites: value.channels.map(Bookmark.init)).validate()
+        try value.validate()
         return value
     }
 }
@@ -123,15 +129,28 @@ struct Library: Codable {
 struct LibraryDisk {
     let file: URL
     var previous: URL { file.appendingPathExtension("previous") }
+    var corrupted: URL { file.appendingPathExtension("corrupted") }
 
-    func write(_ value: Library) throws {
+    func preserveCorrupted() throws {
         let manager = FileManager.default
         try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for candidate in [file, previous] where manager.fileExists(atPath: candidate.path) {
+            let destination = candidate == file ? corrupted : previous.appendingPathExtension("corrupted")
+            let data = try Data(contentsOf: candidate)
+            try data.write(to: destination, options: .atomic)
+        }
+    }
+
+    func write(_ value: Library, trustedCurrent: Bool = false) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try value.validate()
         let bytes = try JSONEncoder().encode(value)
-        _ = try Library.read(bytes)
         if manager.fileExists(atPath: file.path) {
             let current = try Data(contentsOf: file)
-            if (try? Library.read(current)) != nil { try current.write(to: previous, options: .atomic) }
+            if trustedCurrent || (try? Library.read(current)) != nil {
+                try current.write(to: previous, options: .atomic)
+            }
         }
         try bytes.write(to: file, options: .atomic)
     }
