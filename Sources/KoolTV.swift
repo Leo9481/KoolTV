@@ -13,14 +13,15 @@ struct Home: View {
     @FocusState private var focusedChannel: String?
     @State private var lastChannel: String?
     @State private var settings = false
-    @State private var country: String?
+    @AppStorage("selectedCountry") private var country: String?
     @State private var category: String?
     @State private var deleting: Channel?
     @Namespace private var navigationScope
     var channels: [Channel] {
         let library = store.library
+        let activeCountry = country.flatMap { store.countries.contains($0) ? $0 : nil }
         let list = favorites ? library.favorites.compactMap { store.channelsByID[$0] } : library.channels
-        return list.filter { $0.matches(query, country: favorites ? nil : country, category: favorites ? nil : category) }
+        return list.filter { $0.matches(query, country: favorites ? nil : activeCountry, category: favorites ? nil : category) }
     }
     func filter(_ title: String, values: [String], selection: Binding<String?>) -> some View {
         Menu(selection.wrappedValue ?? title) {
@@ -117,7 +118,7 @@ struct Home: View {
                 }.frame(maxWidth: .infinity)
             }.focusScope(navigationScope).padding(60)
             .onChange(of: store.countries) { _, next in
-                if let selected = country, !next.contains(selected) { country = nil }
+                if !next.isEmpty, let selected = country, !next.contains(selected) { country = nil }
             }
             .onChange(of: store.categories) { _, next in
                 if let selected = category, !next.contains(selected) { category = nil }

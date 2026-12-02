@@ -97,9 +97,9 @@ This file documents every individual change made so any item (or the entire bran
 
 ## 5. `Sources/KoolTV.swift`
 
-1. **`Home` — Use cached `Store` indexes, hide empty filters, clear stale filters, align icons**
-   - **Before:** Rebuilt `Dictionary`, `Set`, and sorted filter arrays in `Home.body`; showed an empty **Category** menu; kept stale `country`/`category` selections after catalogue changes; omitted `.frame(width: 76, height: 48)` on the fallback SF Symbol icon.
-   - **After:** Reads `store.channelsByID`, `store.favoriteSet`, `store.countries`, and `store.categories`; hides empty filter menus; resets `country`/`category` via `.onChange` when no longer present; gives the fallback icon the same `76×48` frame.
+1. **`Home` — Use cached `Store` indexes, persist country filter, hide empty filters, clear stale filters, align icons**
+   - **Before:** Rebuilt `Dictionary`, `Set`, and sorted filter arrays in `Home.body`; stored `country` in ephemeral `@State`; showed an empty **Category** menu; kept stale `country`/`category` selections after catalogue changes; omitted `.frame(width: 76, height: 48)` on the fallback SF Symbol icon.
+   - **After:** Reads `store.channelsByID`, `store.favoriteSet`, `store.countries`, and `store.categories`; persists `country` across app restarts via `@AppStorage("selectedCountry")` (falling back to unfiltered if the current catalogue has no countries); hides empty filter menus; resets stale `country`/`category` via `.onChange`; gives the fallback icon the same `76×48` frame.
 
 2. **`Editor` — Trim channel name and surface save errors**
    - **Before:** Trimmed `name` only in `.disabled(...)` (saving untrimmed text) and had no error display inside the `.fullScreenCover` when `store.add` failed.
