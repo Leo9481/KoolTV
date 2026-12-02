@@ -44,7 +44,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: xcodegen generate
-      - name: Test Apple TV remote navigation
-        run: |
-          device=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains(".tvOS-")) | .value[] | select(.name | contains("Apple TV"))][0].udid')
-          xcodebuild test -project KoolTV.xcodeproj -scheme KoolTV -destination "id=$device" -parallel-testing-enabled NO -derivedDataPath build
+      - name: Test remote navigation, live playback and independent restore
+        run: bash Tests/FixtureServer/test-simulator.sh

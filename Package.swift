@@ -7,6 +7,6 @@ let package = Package(
     targets: [
         .target(name: "KoolTVCore", path: "Sources",
                 exclude: ["KoolTV.swift", "PlayerScreen.swift", "SettingsScreen.swift"]),
-        .testTarget(name: "CoreTests", dependencies: ["KoolTVCore"], path: "Tests")
+        .testTarget(name: "CoreTests", dependencies: ["KoolTVCore"], path: "Tests", exclude: ["FixtureServer"])
     ]
 )

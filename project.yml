@@ -16,7 +16,7 @@ targets:
   KoolTVUITests:
     type: bundle.ui-testing
     platform: tvOS
-    sources: [UITests]
+    sources: [UITests, Sources/Provider.swift, Sources/Library.swift]
     dependencies:
       - target: KoolTV
     settings:
