@@ -2,7 +2,7 @@ import SwiftUI
 
 @main struct KoolTVApp: App {
     @StateObject private var store = Store()
-    var body: some Scene { WindowGroup { Home().environmentObject(store) } }
+    var body: some Scene { WindowGroup { Home().environmentObject(store).task { await store.loadDefaultIfNeeded() } } }
 }
 struct Home: View {
     @EnvironmentObject var store: Store
@@ -54,6 +54,7 @@ struct Home: View {
                             filter("Category", values: store.library.channels.compactMap(\.category), selection: $category)
                         }
                     }
+                    if let status = store.catalogueStatus { Text(status).font(.caption) }
                     if visible.isEmpty {
                         Text(favorites && store.library.favorites.isEmpty
                              ? "Browse All channels and hold Select on a channel to add a favourite."

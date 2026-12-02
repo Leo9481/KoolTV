@@ -18,21 +18,28 @@ struct SettingsScreen: View {
             catch { status = Task.isCancelled ? "Cancelled." : (error as? LibraryError)?.localizedDescription ?? "Request failed. Check the address, server permissions and file format." }
         }
     }
+    private func refresh(_ url: URL) {
+        run {
+            let channels = try await store.provider.catalogue(at: url)
+            try Task.checkCancellation()
+            var next = store.library
+            try next.apply(channels, from: url)
+            return store.save(next) ? "Loaded \(channels.count) channels." : store.error ?? "Save failed."
+        }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Settings").font(.largeTitle.bold())
                 Text("Authorized Live TV provider").font(.title2)
+                Button("Load Kool.to Live TV") {
+                    source = KoolLive.catalogueURL.absoluteString
+                    refresh(KoolLive.catalogueURL)
+                }.disabled(task != nil)
                 TextField("HTTPS catalogue URL", text: $source)
                 Button("Load or refresh channels") {
                     guard let url = URL(string: source) else { return }
-                    run {
-                        let channels = try await store.provider.catalogue(at: url)
-                        try Task.checkCancellation()
-                        var next = store.library
-                        try next.apply(channels, from: url)
-                        return store.save(next) ? "Loaded \(channels.count) channels." : store.error ?? "Save failed."
-                    }
+                    refresh(url)
                 }.disabled(task != nil || !https(URL(string: source)))
                 Text("Favourites backup").font(.title2)
                 Text("Enter a private HTTPS file address you control. Export to a new file. Restore reads a saved file, including its order.")
@@ -69,7 +76,7 @@ struct SettingsScreen: View {
                 if task != nil { Button("Cancel request") { task?.cancel() } }
                 Button("Done") { dismiss() }
             }.padding(64)
-        }.onAppear { source = store.library.source?.absoluteString ?? "" }
+        }.onAppear { source = (store.library.source ?? KoolLive.catalogueURL).absoluteString }
         .onDisappear { task?.cancel() }
         .onChange(of: address) { _, _ in pending = nil }
     }

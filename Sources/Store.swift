@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor final class Store: ObservableObject {
     @Published private(set) var library = Library()
     @Published var error: String?
+    @Published private(set) var catalogueStatus: String?
     let provider: any LiveProvider
     private let disk: LibraryDisk
     private var readable = true
@@ -31,11 +32,33 @@ import SwiftUI
         }
     }
 
+    func loadDefaultIfNeeded() async {
+        guard readable, library.source == nil, !library.channels.contains(where: { !$0.manual && $0.available }),
+              catalogueStatus == nil else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") { return }
+        #endif
+        catalogueStatus = "Loading Kool.to live channels…"
+        do {
+            let channels = try await provider.catalogue(at: KoolLive.catalogueURL)
+            try Task.checkCancellation()
+            if library.source == nil {
+                var next = library
+                try next.apply(channels, from: KoolLive.catalogueURL)
+                save(next)
+            }
+            catalogueStatus = nil
+        } catch {
+            catalogueStatus = Task.isCancelled ? nil : "Could not load Kool.to. Retry in Settings."
+        }
+    }
+
     @discardableResult func save(_ next: Library, recovering: Bool = false) -> Bool {
         guard readable || recovering else { error = "Restore a backup before saving changes."; return false }
         do {
             try disk.write(next)
             library = next
+            if next.source != nil { catalogueStatus = nil }
             readable = true
             error = nil
             return true

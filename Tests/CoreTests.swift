@@ -90,3 +90,22 @@ extension CoreTests {
         XCTAssertTrue(blocked.library.channels.isEmpty)
     }
 }
+
+extension CoreTests {
+    func testKoolLivePaginationAndResolver() async throws {
+        var calls: [URL] = []
+        let channels = try await KoolLive.load { url in
+            calls.append(url)
+            let first = calls.count == 1
+            let id = first ? "17" : "19"
+            let item = #"{"id":"\#(id)","name":"Fixture","type":"live","tags":["Italy"],"url":"https://kool.to/live/play/\#(id)"}"#
+            let cursor = first ? #","nextCursor":"page2""# : ""
+            return Data(#"{"items":[\#(item)]\#(cursor)}"#.utf8)
+        }
+        XCTAssertEqual(calls.last?.query, "cursor=page2")
+        XCTAssertEqual(channels.map(\.id), ["kool-live:17", "kool-live:19"])
+        XCTAssertEqual(channels.first?.country, "Italy")
+        XCTAssertNil(channels.first?.url)
+        XCTAssertTrue(KoolLive.isResolver(try XCTUnwrap(channels.first?.resolver)))
+    }
+}

@@ -7,6 +7,11 @@ targets:
     type: application
     platform: tvOS
     sources: [Sources]
+    info:
+      path: build/metadata/KoolTV-Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsForMedia: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kooltv.player

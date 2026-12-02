@@ -1,5 +1,7 @@
 # KoolTV development handoff
 
+**Historical snapshot.** The current build integrates the Kool.to Live TV add-on. See the [provider setup](../README.md#provider-setup) for current behaviour.
+
 **2 December 2026 · Verified application revision `4e0b33e` on `main` · tvOS 17 and later**
 
 The native Live TV player builds for Apple TV, and all seven automated tests passed. The unsigned IPA is ready for the owner to sign and sideload. A fresh installation opens in Favourites with an empty library. To watch a channel, add an authorized HTTPS stream or load a compatible JSON catalogue in Settings. [Verified source](https://github.com/Leo9481/KoolTV/tree/4e0b33e15882add0872174af8464b05b05ba6b54) · [Unsigned IPA artifact](https://github.com/Leo9481/KoolTV/actions/runs/46859663771/artifacts/15593565126) · [CI run](https://github.com/Leo9481/KoolTV/actions/runs/46859663771)

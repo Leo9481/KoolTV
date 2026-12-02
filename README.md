@@ -1,10 +1,10 @@
 # KoolTV
 
-KoolTV is a native Live TV player for Apple TV running tvOS 17 or later. It opens in Favourites. Add a channel with an authorized HTTPS stream, or load a compatible Live TV catalogue in Settings. No account or iCloud entitlement is required.
+KoolTV is a native Live TV player for Apple TV running tvOS 17 or later. It opens in Favourites. The first launch loads Kool.to Live TV. Open All channels to browse or search, then hold Select to add a favourite. No account or iCloud entitlement is required.
 
 ## Provider setup
 
-The public Kool.to homepage loads a web client and advertises add-on hosts. We could not verify a first-party catalogue and playback contract that permits a separate native client, including stable channel identifiers and authorization for playback. The app ships with an empty library. Its generic JSON provider accepts a feed supplied by you or a participating broadcaster. [Kool.to](https://kool.to/)
+KoolTV follows the Kool.to Live TV add-on’s paginated catalogue and resolves a selected channel when playback starts. Settings → Load Kool.to Live TV refreshes the lineup or returns to it after using a custom feed. Existing custom catalogues remain selected. Catalogue and resolver traffic use HTTPS. The add-on can return HTTP HLS streams, so the app enables the AVFoundation media transport exception. Channel availability depends on the upstream station and network. [Live add-on manifest](https://kool.to/live/mhub-addon.json)
 
 In **Settings → Authorized Live TV provider**, enter the HTTPS address of a JSON file in this format, then choose **Load or refresh channels**. The example uses reserved, non-playable addresses.
 
@@ -25,7 +25,7 @@ In **Settings → Authorized Live TV provider**, enter the HTTPS address of a JS
 }
 ~~~
 
-Supply exactly one of **stream** (a durable, authorized HTTPS stream) or **resolver** (an HTTPS GET returning JSON such as {"url":"https://example.invalid/live.m3u8"} at play time). Names and IDs are required. Country, category and logo are optional. Use logo artwork you have permission to display. Provider and channel IDs are public identifiers up to 120 ASCII letters, digits, hyphens, underscores or periods. The provider namespace "manual" is reserved. Keep IDs stable across renames and stream changes. Configure only Live TV feeds.
+Supply exactly one of **stream** (a durable, authorized HTTPS stream) or **resolver** (an HTTPS GET returning JSON such as {"url":"https://example.invalid/live.m3u8"} at play time). Names and IDs are required. Country, category and logo are optional. Use logo artwork you have permission to display. Provider and channel IDs are public identifiers up to 120 ASCII letters, digits, hyphens, underscores or periods. The provider namespaces "manual" and "kool-live" are reserved. Keep IDs stable across renames and stream changes. Configure only Live TV feeds.
 
 A successful refresh switches the active catalogue. Missing favourites retain their names and order and reconnect when the same provider and channel IDs return. Empty, malformed and failed refreshes keep the last saved catalogue. Refresh from Settings after a provider updates a static URL. Retry in the player resolves a resolver-backed channel again. Playback uses AVPlayer and its native media controls. Provider-specific login, DRM and custom request headers require a separate supported integration.
 
