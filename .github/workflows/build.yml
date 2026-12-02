@@ -29,6 +29,14 @@ jobs:
           name: KoolTV-unsigned
           path: KoolTV.ipa
           if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: KoolTV-unsigned
+          path: downloaded
+      - name: Verify downloaded IPA
+        run: |
+          cmp KoolTV.ipa downloaded/KoolTV.ipa
+          unzip -tq downloaded/KoolTV.ipa
   simulator:
     runs-on: macos-15
     timeout-minutes: 20

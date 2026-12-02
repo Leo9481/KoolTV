@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     targets: [
         .target(name: "KoolTVCore", path: "Sources",
-                exclude: ["KoolTV.swift", "PlayerScreen.swift", "SettingsScreen.swift", "Store.swift"]),
+                exclude: ["KoolTV.swift", "PlayerScreen.swift", "SettingsScreen.swift"]),
         .testTarget(name: "CoreTests", dependencies: ["KoolTVCore"], path: "Tests")
     ]
 )

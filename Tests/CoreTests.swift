@@ -64,3 +64,29 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try JSONProvider.parse(Data(#"{"version":1,"provider":"station","channels":[]}"#.utf8)))
     }
 }
+
+extension CoreTests {
+    @MainActor
+    func testStoreRestartMoveRecoveryAndFailedSave() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("current")
+        let legacy = directory.appendingPathComponent("legacy")
+        let one = try feed("one", "One", "1")[0], two = try feed("two", "Two", "2")[0]
+        let store = Store(file: file, legacy: legacy)
+        store.add(one)
+        store.add(two)
+        store.toggle(one.id)
+        store.toggle(two.id)
+        store.move(two.id, -1)
+        XCTAssertEqual(Store(file: file, legacy: legacy).library.favorites, [two.id, one.id])
+        try Data([0]).write(to: file)
+        let recovered = Store(file: file, legacy: legacy)
+        XCTAssertEqual(recovered.library.favorites, [one.id, two.id])
+        XCTAssertNotNil(recovered.error)
+        let blocked = Store(file: file.appendingPathComponent("child"), legacy: legacy)
+        blocked.add(one)
+        XCTAssertNotNil(blocked.error)
+        XCTAssertTrue(blocked.library.channels.isEmpty)
+    }
+}

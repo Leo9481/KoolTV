@@ -6,6 +6,8 @@ protocol LiveProvider {
 }
 
 enum Transport {
+    private static let session = URLSession(configuration: .ephemeral)
+
     static func request(_ address: URL, upload: Data? = nil) async throws -> Data {
         guard https(address) else { throw LibraryError.invalid }
         var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -15,7 +17,7 @@ enum Transport {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("*", forHTTPHeaderField: "If-None-Match")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, https(http.url), (200..<300).contains(http.statusCode),
               data.count <= 8_000_000 else { throw LibraryError.network }
         return data

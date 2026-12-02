@@ -16,6 +16,7 @@ struct Home: View {
     @State private var country: String?
     @State private var category: String?
     @State private var deleting: Channel?
+    @Namespace private var navigationScope
     var channels: [Channel] {
         let library = store.library
         let index = Dictionary(uniqueKeysWithValues: library.channels.map { ($0.id, $0) })
@@ -31,12 +32,15 @@ struct Home: View {
         }
     }
     var body: some View {
+        let visible = channels
+        let starred = Set(store.library.favorites)
         NavigationStack {
             HStack(alignment: .top, spacing: 60) {
                 VStack(alignment: .leading, spacing: 28) {
                     Text("KoolTV").font(.largeTitle.bold())
                     Button { favorites = true; query = "" } label: { Label("Favourites", systemImage: favorites ? "star.fill" : "star") }
                     Button { favorites = false; query = "" } label: { Label("All channels", systemImage: "tv") }
+                        .prefersDefaultFocus(visible.isEmpty, in: navigationScope)
                     Button { editing = Channel(id: "manual:" + UUID().uuidString, name: "") } label: { Label("Add channel", systemImage: "plus") }
                     Button("Settings") { settings = true }
                     Spacer()
@@ -50,53 +54,66 @@ struct Home: View {
                             filter("Category", values: store.library.channels.compactMap(\.category), selection: $category)
                         }
                     }
-                    if channels.isEmpty { Text("No matching channels. Browse All channels, add a stream, or configure a provider in Settings.").foregroundStyle(.secondary) }
-                    ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 20) {
-                            ForEach(channels) { channel in
-                                Button {
-                                    lastChannel = channel.id
-                                    playing = channel
-                                } label: {
-                                    HStack {
-                                        if let logo = channel.logo {
-                                            AsyncImage(url: logo) { image in image.resizable().scaledToFit() }
-                                                placeholder: { Image(systemName: "play.tv") }
-                                                .frame(width: 76, height: 48)
-                                        } else { Image(systemName: "play.tv") }
-                                        Text(channel.name)
-                                        if !channel.available { Text("Unavailable").font(.caption) }
-                                        Spacer()
-                                        if store.library.favorites.contains(channel.id) { Image(systemName: "star.fill") }
-                                    }.frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .accessibilityIdentifier("channel-" + channel.id)
-                                .focused($focusedChannel, equals: channel.id)
-                                .contextMenu {
-                                    Button(store.library.favorites.contains(channel.id) ? "Remove favourite" : "Add favourite") { store.toggle(channel.id) }
-                                    if favorites {
-                                        Button("Move up") { store.move(channel.id, -1) }
-                                        Button("Move down") { store.move(channel.id, 1) }
-                                    }
-                                    if channel.manual {
-                                        Button("Edit channel") { editing = channel }
-                                        Button("Delete channel") { deleting = channel }
-                                    }
-                                }
-                            }
-                        }.padding(16)
-                    }.focusSection()
-                    .onChange(of: playing?.id) { before, after in
-                        if before != nil, after == nil, let id = lastChannel {
-                            proxy.scrollTo(id, anchor: .center)
-                            focusedChannel = id
-                        }
+                    if visible.isEmpty {
+                        Text(favorites && store.library.favorites.isEmpty
+                             ? "Browse All channels and hold Select on a channel to add a favourite."
+                             : "No matching channels. Adjust the filters or load a catalogue in Settings.")
+                            .foregroundStyle(.secondary)
                     }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 20) {
+                                ForEach(visible) { channel in
+                                    Button {
+                                        lastChannel = channel.id
+                                        playing = channel
+                                    } label: {
+                                        HStack {
+                                            if let logo = channel.logo {
+                                                AsyncImage(url: logo) { image in image.resizable().scaledToFit() }
+                                                    placeholder: { Image(systemName: "play.tv") }
+                                                    .frame(width: 76, height: 48)
+                                            } else { Image(systemName: "play.tv") }
+                                            Text(channel.name)
+                                            if !channel.available { Text("Unavailable").font(.caption) }
+                                            Spacer()
+                                            if starred.contains(channel.id) { Image(systemName: "star.fill") }
+                                        }.frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .accessibilityIdentifier("channel-" + channel.id)
+                                    .prefersDefaultFocus(channel.id == visible.first?.id, in: navigationScope)
+                                    .focused($focusedChannel, equals: channel.id)
+                                    .contextMenu {
+                                        Button(starred.contains(channel.id) ? "Remove favourite" : "Add favourite") {
+                                            if favorites, let index = visible.firstIndex(where: { $0.id == channel.id }) {
+                                                let rest = visible.filter { $0.id != channel.id }
+                                                let target = rest.isEmpty ? nil : rest[min(index, rest.count - 1)].id
+                                                store.toggle(channel.id)
+                                                if store.error == nil { focusedChannel = target }
+                                            } else { store.toggle(channel.id) }
+                                        }
+                                        if favorites {
+                                            Button("Move up") { store.move(channel.id, -1) }
+                                            Button("Move down") { store.move(channel.id, 1) }
+                                        }
+                                        if channel.manual {
+                                            Button("Edit channel") { editing = channel }
+                                            Button("Delete channel") { deleting = channel }
+                                        }
+                                    }
+                                }
+                            }.padding(16)
+                        }.focusSection()
+                        .onChange(of: playing?.id) { before, after in
+                            if before != nil, after == nil, let id = lastChannel {
+                                proxy.scrollTo(id, anchor: .center)
+                                focusedChannel = id
+                            }
+                        }
                     }
                     Text("Hold Select for channel options").font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity)
-            }.padding(60)
+            }.focusScope(navigationScope).padding(60)
             .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
             .fullScreenCover(isPresented: $settings) { SettingsScreen() }

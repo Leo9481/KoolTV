@@ -7,9 +7,11 @@ import SwiftUI
     private let disk: LibraryDisk
     private var readable = true
 
-    init(provider: any LiveProvider = JSONProvider()) {
+    init(provider: any LiveProvider = JSONProvider(),
+         file: URL = URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"),
+         legacy: URL = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")) {
         self.provider = provider
-        disk = LibraryDisk(file: URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"))
+        disk = LibraryDisk(file: file)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") {
             let channels = [Channel(id: "test:one", name: "One"), Channel(id: "test:two", name: "Two")]
@@ -17,9 +19,8 @@ import SwiftUI
             return
         }
         #endif
-        let old = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
         let manager = FileManager.default
-        for file in [disk.file, disk.previous, old] where manager.fileExists(atPath: file.path) {
+        for file in [disk.file, disk.previous, legacy] where manager.fileExists(atPath: file.path) {
             do {
                 library = try Library.read(Data(contentsOf: file))
                 if file != disk.file { try disk.write(library) }
