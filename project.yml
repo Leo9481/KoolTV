@@ -1,0 +1,15 @@
+name: KoolTV
+options:
+  deploymentTarget:
+    tvOS: "17.0"
+targets:
+  KoolTV:
+    type: application
+    platform: tvOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kooltv.player
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: KoolTV
+        SWIFT_VERSION: "5.0"
