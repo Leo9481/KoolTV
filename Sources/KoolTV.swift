@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main struct KoolTVApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store = Store(defaults: .standard)
     var body: some Scene {
         WindowGroup {
             Home()
@@ -127,12 +127,16 @@ struct Home: View {
                             favorites = true
                             query = ""
                         } label: {
-                            HStack {
+                            HStack(spacing: 8) {
                                 Label("Favourites", systemImage: favorites ? "star.fill" : "star")
-                                    .font(.callout.weight(.semibold))
-                                Spacer()
+                                    .font(.system(size: 24, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Spacer(minLength: 6)
                                 Text("\(store.library.favorites.count)")
-                                    .font(.caption.weight(.bold))
+                                    .font(.system(size: 19, weight: .bold))
+                                    .monospacedDigit()
+                                    .fixedSize()
                                     .opacity(0.7)
                             }
                         }
@@ -142,12 +146,16 @@ struct Home: View {
                             favorites = false
                             query = ""
                         } label: {
-                            HStack {
+                            HStack(spacing: 8) {
                                 Label("All channels", systemImage: "tv")
-                                    .font(.callout.weight(.semibold))
-                                Spacer()
+                                    .font(.system(size: 24, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Spacer(minLength: 6)
                                 Text("\(store.library.channels.count)")
-                                    .font(.caption.weight(.bold))
+                                    .font(.system(size: 19, weight: .bold))
+                                    .monospacedDigit()
+                                    .fixedSize()
                                     .opacity(0.7)
                             }
                         }
@@ -163,7 +171,9 @@ struct Home: View {
                             editing = Channel(id: "manual:" + UUID().uuidString, name: "")
                         } label: {
                             Label("Add channel", systemImage: "plus.circle")
-                                .font(.callout.weight(.semibold))
+                                .font(.system(size: 24, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .buttonStyle(SidebarButtonStyle(selected: false))
 
@@ -172,7 +182,9 @@ struct Home: View {
                             settings = true
                         } label: {
                             Label("Settings", systemImage: "gearshape")
-                                .font(.callout.weight(.semibold))
+                                .font(.system(size: 24, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .buttonStyle(SidebarButtonStyle(selected: false))
 
@@ -180,13 +192,17 @@ struct Home: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Press Select to watch", systemImage: "play.fill")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                             Label(favorites ? "Hold Select for options" : "Hold Select to favourite", systemImage: "star.fill")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
-                        .font(.caption2)
+                        .font(.system(size: 18))
                         .foregroundStyle(.white.opacity(0.45))
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                     }
-                    .frame(width: 300)
+                    .frame(width: 350)
                     .padding(.vertical, 8)
                     .focusSection()
 
@@ -199,14 +215,22 @@ struct Home: View {
                         )
 
                         // Compact Search & Filter Bar
+                        let isSkySearch = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "sky"
                         HStack(spacing: 18) {
                             TextField("Search channels", text: $query)
-                                .frame(maxWidth: 460)
+                                .frame(maxWidth: 420)
 
                             if !favorites {
                                 if !store.countries.isEmpty {
                                     filter("Country", icon: "globe", values: store.countries, selection: $country)
                                 }
+                                Button {
+                                    query = isSkySearch ? "" : "sky"
+                                } label: {
+                                    Label("Sky", systemImage: isSkySearch ? "xmark.circle.fill" : "magnifyingglass")
+                                }
+                                .buttonStyle(ActionPillButtonStyle(prominent: isSkySearch))
+
                                 if !store.categories.isEmpty {
                                     filter("Category", icon: "tag", values: store.categories, selection: $category)
                                 }

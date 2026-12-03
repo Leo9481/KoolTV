@@ -133,16 +133,16 @@ struct SidebarButtonStyle: ButtonStyle {
         let selected: Bool
 
         var body: some View {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(selected ? Theme.accent : Color.clear)
                     .frame(width: 4, height: 24)
                 configuration.label
-                    .foregroundStyle(isFocused ? Color.black : (selected ? Color.white : Color.white.opacity(0.78)))
-                Spacer(minLength: 0)
+                    .foregroundStyle(isFocused ? Color.black : (selected ? Color.white : Color.white.opacity(0.82)))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(

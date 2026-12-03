@@ -149,3 +149,8 @@ This file documents every individual change made so any item (or the entire bran
 5. **`Package.swift` & `UITests/RemoteTests.swift`**
    - Excluded tvOS-only `Theme.swift` and `PreviewPlayer.swift` from the macOS SwiftPM `KoolTVCore` target.
    - Updated `RemoteTests.testRemoteChannelRoundTrip` to press `.right` between the first two poster cards in the 4-column grid.
+
+### Follow-up Polish (`feat/ui-overhaul-and-preview`)
+- **Sidebar typography & width (`Sources/KoolTV.swift`, `Sources/Theme.swift`):** Widened sidebar to `350pt`, tightened inner button padding, and switched sidebar labels to explicit `24pt` single-line typography (`lineLimit(1)`, `minimumScaleFactor(0.8)`) with monospaced count badges so **Favourites**, **All channels**, **Add channel**, and **Settings** never wrap awkwardly on 1080p/4K tvOS displays.
+- **Quick "Sky" search button (`Sources/KoolTV.swift`):** Added a toggleable **Sky** pill button right next to the Country filter that sets `query = "sky"` (or clears `query = ""` when pressed again).
+- **Favourites persistence across cache purges & updates (`Sources/Store.swift`, `Sources/KoolTV.swift`, `Tests/CoreTests.swift`):** Mirrored the compact `Backup` JSON to `UserDefaults.standard` (`"KoolTV.favouritesBackup"`) on save and auto-restored it on launch if `Library/Caches/KoolTV/library.json` was purged by tvOS. Added `testFavouritesSurviveCachePurgeViaUserDefaults`.

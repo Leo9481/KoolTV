@@ -146,4 +146,31 @@ extension CoreTests {
         XCTAssertEqual(store.countries, ["IT"])
         XCTAssertEqual(store.categories, ["News"])
     }
+
+    @MainActor
+    func testFavouritesSurviveCachePurgeViaUserDefaults() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("library.json")
+        let legacy = directory.appendingPathComponent("legacy.json")
+        let suite = "KoolTVTest." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store1 = Store(file: file, legacy: legacy, defaults: defaults)
+        let one = try feed("one", "One", "1")[0]
+        let two = try feed("two", "Two", "2")[0]
+        store1.add(one)
+        store1.add(two)
+        store1.toggle(two.id)
+        store1.toggle(one.id)
+        XCTAssertEqual(store1.library.favorites, [two.id, one.id])
+
+        // Simulate tvOS purging Library/Caches on update
+        try FileManager.default.removeItem(at: directory)
+
+        let store2 = Store(file: file, legacy: legacy, defaults: defaults)
+        XCTAssertEqual(store2.library.favorites, [two.id, one.id])
+        XCTAssertEqual(store2.favoriteSet, Set([two.id, one.id]))
+    }
 }
