@@ -16,7 +16,7 @@ import SwiftUI
     private var readable = true
     private var currentFileTrusted = false
 
-    static var defaultLibraryFile: URL {
+    nonisolated static var defaultLibraryFile: URL {
         #if os(iOS)
         return URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
         #else
