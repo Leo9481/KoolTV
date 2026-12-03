@@ -6,7 +6,7 @@ targets:
   KoolTV:
     type: application
     platform: tvOS
-    sources: [Sources]
+    sources: [Sources, Assets.xcassets]
     info:
       path: build/metadata/KoolTV-Info.plist
       properties:
@@ -17,6 +17,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kooltv.player
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: KoolTV
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         SWIFT_VERSION: "5.0"
   KoolTVUITests:
     type: bundle.ui-testing

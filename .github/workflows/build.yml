@@ -10,7 +10,6 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: swift test
       - run: brew install xcodegen
       - run: xcodegen generate
       - run: xcodebuild -project KoolTV.xcodeproj -scheme KoolTV -configuration Release -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
@@ -37,6 +36,11 @@ jobs:
         run: |
           cmp KoolTV.ipa downloaded/KoolTV.ipa
           unzip -tq downloaded/KoolTV.ipa
+  unit-tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
   simulator:
     runs-on: macos-15
     timeout-minutes: 20
