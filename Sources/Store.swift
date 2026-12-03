@@ -16,8 +16,16 @@ import SwiftUI
     private var readable = true
     private var currentFileTrusted = false
 
+    static var defaultLibraryFile: URL {
+        #if os(iOS)
+        return URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")
+        #else
+        return URL.cachesDirectory.appendingPathComponent("KoolTV/library.json")
+        #endif
+    }
+
     init(provider: any LiveProvider = JSONProvider(),
-         file: URL = URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"),
+         file: URL = Store.defaultLibraryFile,
          legacy: URL = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json"),
          defaults: UserDefaults? = nil) {
         self.provider = provider
