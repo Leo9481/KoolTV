@@ -107,6 +107,7 @@ import SwiftUI
             try disk.write(fresh, trustedCurrent: false)
             library = fresh
             rebuildIndexes()
+            defaults?.removeObject(forKey: Self.favouritesBackupKey)
             readable = true
             currentFileTrusted = true
             error = nil
@@ -124,6 +125,7 @@ import SwiftUI
             try disk.write(next, trustedCurrent: currentFileTrusted && !recovering)
             library = next
             rebuildIndexes()
+            mirrorFavouritesToDefaults(next)
             if next.source != nil { catalogueStatus = nil }
             readable = true
             currentFileTrusted = true
