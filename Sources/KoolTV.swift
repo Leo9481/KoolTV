@@ -27,7 +27,7 @@ struct Home: View {
     @State private var deleting: Channel?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
-    @State private var lastLongPress: Date?
+    @State private var playingQueue: [Channel] = []
     @Namespace private var navigationScope
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 28), count: 4)
@@ -286,15 +286,12 @@ struct Home: View {
                                                 isPreviewing: preview.activeChannelID == channel.id && preview.state == .playing,
                                                 useContextMenu: favorites || channel.manual,
                                                 onSelect: {
-                                                    if let last = lastLongPress, Date().timeIntervalSince(last) < 0.8 {
-                                                        return
-                                                    }
                                                     preview.stop()
+                                                    playingQueue = visible
                                                     lastChannel = channel.id
                                                     playing = channel
                                                 },
                                                 onDirectFavorite: {
-                                                    lastLongPress = Date()
                                                     toggleFavorite(channel, visible: visible)
                                                 },
                                                 onToggleFavorite: { toggleFavorite(channel, visible: visible) },
@@ -359,7 +356,11 @@ struct Home: View {
                 if let selected = category, !next.contains(selected) { category = nil }
             }
             .onDisappear { preview.stop() }
-            .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { PlayerScreen(channel: $0) }
+            .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) {
+                PlayerScreen(channels: playingQueue, initialChannel: $0) { zapped in
+                    lastChannel = zapped.id
+                }
+            }
             .fullScreenCover(item: $editing) { Editor(channel: $0) }
             .fullScreenCover(isPresented: $settings) { SettingsScreen() }
             .confirmationDialog("Delete this channel and its favourite?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -386,11 +387,20 @@ private struct ChannelPosterButton: View {
     let onDelete: () -> Void
     let inFavorites: Bool
 
+    @Environment(\.isFocused) private var isFocused
+    @State private var suppressNextSelect = false
+
     var body: some View {
         let accent = Theme.accentColor(for: channel)
         let monogram = Theme.monogram(for: channel.name)
 
-        let button = Button(action: onSelect) {
+        let button = Button {
+            if suppressNextSelect {
+                suppressNextSelect = false
+                return
+            }
+            onSelect()
+        } label: {
             ZStack {
                 // Subtle broadcast monogram watermark
                 Text(monogram)
@@ -472,24 +482,30 @@ private struct ChannelPosterButton: View {
         }
         .buttonStyle(PosterCardButtonStyle(accent: accent))
 
-        if useContextMenu {
-            button.contextMenu {
-                Button(isFavorite ? "Remove favourite" : "Add favourite", action: onToggleFavorite)
-                if inFavorites {
-                    Button("Move up", action: onMoveUp)
-                    Button("Move down", action: onMoveDown)
+        Group {
+            if useContextMenu {
+                button.contextMenu {
+                    Button(isFavorite ? "Remove favourite" : "Add favourite", action: onToggleFavorite)
+                    if inFavorites {
+                        Button("Move up", action: onMoveUp)
+                        Button("Move down", action: onMoveDown)
+                    }
+                    if channel.manual {
+                        Button("Edit channel", action: onEdit)
+                        Button("Delete channel", action: onDelete)
+                    }
                 }
-                if channel.manual {
-                    Button("Edit channel", action: onEdit)
-                    Button("Delete channel", action: onDelete)
-                }
+            } else {
+                button.simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                        suppressNextSelect = true
+                        onDirectFavorite()
+                    }
+                )
             }
-        } else {
-            button.simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.6).onEnded { _ in
-                    onDirectFavorite()
-                }
-            )
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { suppressNextSelect = false }
         }
     }
 }
