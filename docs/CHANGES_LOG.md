@@ -123,3 +123,38 @@ This file documents every individual change made so any item (or the entire bran
 
 1. Added `testKoolLiveSkipsMalformedItems()` verifying that malformed items are skipped while valid items are trimmed and loaded.
 2. Added `testStoreStartFreshPreservesCorruptedFile()` verifying `needsRecovery`, `store.reset()`, preservation of `library.json.corrupted`, subsequent saves, and cached `countries`/`categories` indexes.
+
+---
+
+## 8. UI Overhaul, Poster Grid & Live Preview (`feat/ui-overhaul-and-preview`)
+
+1. **`Sources/Theme.swift` (new)**
+   - Deep obsidian dark cinema palette (`Theme.background`, `Theme.surface`, `Theme.surfaceElevated`, `Theme.accent`, `Theme.gold`), deterministic per-channel broadcast accent colors (`Theme.accentColor(for:)`), and 2-character monograms (`Theme.monogram(for:)`).
+   - Custom tvOS focusable `ButtonStyle`s: `PosterCardButtonStyle`, `SidebarButtonStyle`, and `ActionPillButtonStyle` with spring focus elevation, luminous focus borders, and ambient shadows.
+
+2. **`Sources/PreviewPlayer.swift` (new)**
+   - Non-focusable `AVPlayerLayer` wrapper (`PreviewVideoLayer`) so live preview never captures tvOS D-pad focus.
+   - `PreviewController` with a 3-second debounce timer: staying focused on a channel for 3 seconds resolves and plays its stream in the top-right 16:9 mini-player, and immediately stops when focus moves away or any modal/player opens.
+   - `HeroPreviewBar` displaying the focused channel's monogram badge, title, country/category pills, live status, and 16:9 mini-player preview.
+
+3. **`Sources/KoolTV.swift`**
+   - Replaced the vertical list of default grey tvOS pills with a 4-column `LazyVGrid` of dark broadcast poster cards (`ChannelPosterButton`) featuring centered channel titles, subtle monogram watermarks, country/LIVE pills, and gold favourite stars.
+   - Redesigned the left navigation sidebar (`300pt`) with live wordmark, favourite/all counts, and remote-control hints.
+   - On **All channels** (non-manual channels), holding Select now directly adds or removes a channel from Favourites with a floating toast confirmation instead of opening a 1-option menu. **Favourites** (reorder/remove) and manual channels (edit/delete) retain their multi-option context menu.
+   - Gave `Editor` an opaque dark cinema backdrop (`Theme.background`) and elevated card container so it no longer bleeds transparently over the channel list.
+
+4. **`Sources/SettingsScreen.swift` & `Sources/PlayerScreen.swift`**
+   - Added opaque dark cinema backdrops (`Theme.background` / `Color.black`) and grouped card sections so Settings and Player error screens are crisp and fully legible.
+
+5. **`Package.swift` & `UITests/RemoteTests.swift`**
+   - Excluded tvOS-only `Theme.swift` and `PreviewPlayer.swift` from the macOS SwiftPM `KoolTVCore` target.
+   - Updated `RemoteTests.testRemoteChannelRoundTrip` to press `.right` between the first two poster cards in the 4-column grid.
+
+### Follow-up Polish (`feat/ui-overhaul-and-preview`)
+- **Sidebar typography & width (`Sources/KoolTV.swift`, `Sources/Theme.swift`):** Widened sidebar to `350pt`, tightened inner button padding, and switched sidebar labels to explicit `24pt` single-line typography (`lineLimit(1)`, `minimumScaleFactor(0.8)`) with monospaced count badges so **Favourites**, **All channels**, **Add channel**, and **Settings** never wrap awkwardly on 1080p/4K tvOS displays.
+- **Quick "Sky" search button (`Sources/KoolTV.swift`):** Added a toggleable **Sky** pill button right next to the Country filter that sets `query = "sky"` (or clears `query = ""` when pressed again).
+- **Favourites persistence across cache purges & updates (`Sources/Store.swift`, `Sources/KoolTV.swift`, `Tests/CoreTests.swift`):** Mirrored the compact `Backup` JSON to `UserDefaults.standard` (`"KoolTV.favouritesBackup"`) on save and auto-restored it on launch if `Library/Caches/KoolTV/library.json` was purged by tvOS. Added `testFavouritesSurviveCachePurgeViaUserDefaults`.
+- **tvOS Layered App Icon & Top Shelf (`Assets.xcassets`, `project.yml`):** Added a layered `App Icon & Top Shelf Image.brandassets` catalog featuring a poster-card-style dark crimson/sapphire gradient Back layer and a transparent Front layer with a minimal TV + satellite dish in the center for native Apple TV 3D parallax.
+- **Split CI build & test jobs (`.github/workflows/build.yml`):** Moved `swift test` into its own parallel `unit-tests` job so the `build` job produces and uploads `KoolTV-unsigned` IPA faster without waiting on tests.
+- **Fullscreen TV channel surfing (`Sources/PlayerScreen.swift`, `Sources/KoolTV.swift`):** Wrapped `AVPlayerViewController` in a dedicated `ChannelSurfingPlayerViewController` (active only in fullscreen playback). By default (**Channel Surf Mode**), D-pad Up/Down (and Siri Remote Up/Down swipes) zap to the previous/next channel in the current filtered list (Favourites only, or All channels matching the active Country/Category/Search filters), D-pad Left/Right are ignored, Select flashes the auto-hiding Channel OSD banner, and Menu exits back to the last zapped channel. Long-pressing Play/Pause toggles between **Channel Surf Mode** and standard **Player Controls Mode**.
+- **Long-press Select favourite fix (`Sources/KoolTV.swift`):** Replaced the fragile timestamp check with per-card `suppressNextSelect` state so releasing Select after a long press to add/remove a favourite never accidentally opens the stream.

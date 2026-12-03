@@ -11,13 +11,17 @@ import SwiftUI
     var needsRecovery: Bool { !readable }
     let provider: any LiveProvider
     private let disk: LibraryDisk
+    private let defaults: UserDefaults?
+    private static let favouritesBackupKey = "KoolTV.favouritesBackup"
     private var readable = true
     private var currentFileTrusted = false
 
     init(provider: any LiveProvider = JSONProvider(),
          file: URL = URL.cachesDirectory.appendingPathComponent("KoolTV/library.json"),
-         legacy: URL = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json")) {
+         legacy: URL = URL.applicationSupportDirectory.appendingPathComponent("KoolTV/library.json"),
+         defaults: UserDefaults? = nil) {
         self.provider = provider
+        self.defaults = defaults
         disk = LibraryDisk(file: file)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") {
@@ -34,6 +38,9 @@ import SwiftUI
                 if file != disk.file { try disk.write(loaded) }
                 library = loaded
                 rebuildIndexes()
+                if defaults?.data(forKey: Self.favouritesBackupKey) == nil && !loaded.favorites.isEmpty {
+                    mirrorFavouritesToDefaults(loaded)
+                }
                 if file == disk.previous { error = "Recovered the previous saved library." }
                 readable = true
                 currentFileTrusted = true
@@ -44,6 +51,22 @@ import SwiftUI
                 self.error = "Local library could not be loaded. Restore a backup or start fresh in Settings."
             }
         }
+        if readable, let data = defaults?.data(forKey: Self.favouritesBackupKey),
+           let backup = try? JSONDecoder().decode(Backup.self, from: data),
+           (try? backup.validate()) != nil, !backup.favourites.isEmpty {
+            var restored = Library()
+            if (try? restored.restore(backup, replace: true)) != nil {
+                library = restored
+                rebuildIndexes()
+                try? disk.write(restored)
+            }
+        }
+    }
+
+    private func mirrorFavouritesToDefaults(_ value: Library) {
+        guard let defaults else { return }
+        guard let encoded = try? JSONEncoder().encode(value.backup), encoded.count <= 200_000 else { return }
+        defaults.set(encoded, forKey: Self.favouritesBackupKey)
     }
 
     private func rebuildIndexes() {
@@ -84,6 +107,7 @@ import SwiftUI
             try disk.write(fresh, trustedCurrent: false)
             library = fresh
             rebuildIndexes()
+            defaults?.removeObject(forKey: Self.favouritesBackupKey)
             readable = true
             currentFileTrusted = true
             error = nil
@@ -101,6 +125,7 @@ import SwiftUI
             try disk.write(next, trustedCurrent: currentFileTrusted && !recovering)
             library = next
             rebuildIndexes()
+            mirrorFavouritesToDefaults(next)
             if next.source != nil { catalogueStatus = nil }
             readable = true
             currentFileTrusted = true

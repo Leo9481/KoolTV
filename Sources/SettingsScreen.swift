@@ -28,6 +28,7 @@ struct SettingsScreen: View {
             catch { status = Task.isCancelled ? "Cancelled." : (error as? LibraryError)?.localizedDescription ?? "Request failed. Check the address, server permissions and file format." }
         }
     }
+
     private func refresh(_ url: URL) {
         run {
             let channels = try await store.provider.catalogue(at: url)
@@ -37,61 +38,154 @@ struct SettingsScreen: View {
             return store.save(next) ? "Loaded \(channels.count) channels." : store.error ?? "Save failed."
         }
     }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text("Settings").font(.largeTitle.bold())
-                Text("Authorized Live TV provider").font(.title2)
-                Button("Load Kool.to Live TV") {
-                    source = KoolLive.catalogueURL.absoluteString
-                    refresh(KoolLive.catalogueURL)
-                }.disabled(task != nil)
-                TextField("HTTPS catalogue URL", text: $source)
-                Button("Load or refresh channels") {
-                    guard let url = sourceURL else { return }
-                    refresh(url)
-                }.disabled(task != nil || sourceURL == nil)
-                Text("Favourites backup").font(.title2)
-                Text("Enter a private HTTPS file address you control. Export to a new file. Restore reads a saved file, including its order.")
-                SecureField("HTTPS backup file URL", text: $address)
-                HStack {
-                    Button("Export") {
-                        guard let url = backupURL else { return }
-                        run {
-                            _ = try await Transport.request(url, upload: JSONEncoder().encode(store.library.backup))
-                            return "Backup uploaded."
-                        }
-                    }
-                    Button("Restore…") {
-                        guard let url = backupURL else { return }
-                        run {
-                            let data = try await Transport.request(url)
-                            let backup = try JSONDecoder().decode(Backup.self, from: data)
-                            try backup.validate()
-                            try Task.checkCancellation()
-                            pending = backup
-                            return "Loaded \(backup.favourites.count) favourites."
-                        }
-                    }
-                }.disabled(task != nil || backupURL == nil)
-                if let backup = pending {
-                    Text("Merge adds missing favourites at the end. Replace uses only the saved list and order.")
+        ZStack {
+            Theme.background
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
                     HStack {
-                        Button("Merge") { restore(backup, replace: false) }
-                        Button("Replace favourites") { restore(backup, replace: true) }
-                        Button("Cancel restore") { pending = nil }
+                        Text("Settings")
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Button("Done") { dismiss() }
+                            .buttonStyle(ActionPillButtonStyle())
+                    }
+
+                    // Live TV Provider section
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Authorized Live TV provider")
+                            .font(.title3.bold())
+                            .foregroundStyle(.white)
+
+                        Button("Load Kool.to Live TV") {
+                            source = KoolLive.catalogueURL.absoluteString
+                            refresh(KoolLive.catalogueURL)
+                        }
+                        .buttonStyle(ActionPillButtonStyle(prominent: true))
+                        .disabled(task != nil)
+
+                        TextField("HTTPS catalogue URL", text: $source)
+
+                        Button("Load or refresh channels") {
+                            guard let url = sourceURL else { return }
+                            refresh(url)
+                        }
+                        .buttonStyle(ActionPillButtonStyle())
+                        .disabled(task != nil || sourceURL == nil)
+                    }
+                    .padding(30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Theme.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                    )
+
+                    // Favourites Backup section
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Favourites backup")
+                            .font(.title3.bold())
+                            .foregroundStyle(.white)
+                        Text("Enter a private HTTPS file address you control. Export to a new file. Restore reads a saved file, including its order.")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.65))
+                        SecureField("HTTPS backup file URL", text: $address)
+                        HStack(spacing: 18) {
+                            Button("Export") {
+                                guard let url = backupURL else { return }
+                                run {
+                                    _ = try await Transport.request(url, upload: JSONEncoder().encode(store.library.backup))
+                                    return "Backup uploaded."
+                                }
+                            }
+                            .buttonStyle(ActionPillButtonStyle())
+
+                            Button("Restore…") {
+                                guard let url = backupURL else { return }
+                                run {
+                                    let data = try await Transport.request(url)
+                                    let backup = try JSONDecoder().decode(Backup.self, from: data)
+                                    try backup.validate()
+                                    try Task.checkCancellation()
+                                    pending = backup
+                                    return "Loaded \(backup.favourites.count) favourites."
+                                }
+                            }
+                            .buttonStyle(ActionPillButtonStyle())
+                        }
+                        .disabled(task != nil || backupURL == nil)
+
+                        if let backup = pending {
+                            Text("Merge adds missing favourites at the end. Replace uses only the saved list and order.")
+                                .font(.callout)
+                                .foregroundStyle(.white.opacity(0.75))
+                            HStack(spacing: 18) {
+                                Button("Merge") { restore(backup, replace: false) }
+                                    .buttonStyle(ActionPillButtonStyle(prominent: true))
+                                Button("Replace favourites") { restore(backup, replace: true) }
+                                    .buttonStyle(ActionPillButtonStyle(destructive: true))
+                                Button("Cancel restore") { pending = nil }
+                                    .buttonStyle(ActionPillButtonStyle())
+                            }
+                        }
+                    }
+                    .padding(30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Theme.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                    )
+
+                    if store.needsRecovery {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Storage recovery")
+                                .font(.title3.bold())
+                                .foregroundStyle(.white)
+                            Text("Local storage could not be read. Restore a backup above, or start fresh while keeping a copy of the unreadable file.")
+                                .font(.callout)
+                                .foregroundStyle(.white.opacity(0.7))
+                            Button("Start fresh…", role: .destructive) { confirmingReset = true }
+                                .buttonStyle(ActionPillButtonStyle(destructive: true))
+                                .disabled(task != nil)
+                        }
+                        .padding(30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(Theme.surface)
+                                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
+                        )
+                    }
+
+                    if !status.isEmpty || task != nil {
+                        HStack(spacing: 18) {
+                            if task != nil { ProgressView().tint(.white) }
+                            if !status.isEmpty {
+                                Text(status)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            Spacer()
+                            if task != nil {
+                                Button("Cancel request") { task?.cancel() }
+                                    .buttonStyle(ActionPillButtonStyle())
+                            }
+                        }
+                        .padding(24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Theme.surfaceElevated)
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                        )
                     }
                 }
-                if store.needsRecovery {
-                    Text("Local storage could not be read. Restore a backup above, or start fresh while keeping a copy of the unreadable file.")
-                    Button("Start fresh…", role: .destructive) { confirmingReset = true }
-                        .disabled(task != nil)
-                }
-                Text(status)
-                if task != nil { Button("Cancel request") { task?.cancel() } }
-                Button("Done") { dismiss() }
-            }.padding(64)
-        }.onAppear { source = (store.library.source ?? KoolLive.catalogueURL).absoluteString }
+                .frame(maxWidth: 1080)
+                .padding(64)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { source = (store.library.source ?? KoolLive.catalogueURL).absoluteString }
         .onDisappear { task?.cancel() }
         .onChange(of: address) { _, _ in pending = nil }
         .confirmationDialog("Start a fresh library? The unreadable file will be preserved.", isPresented: $confirmingReset) {
@@ -100,6 +194,7 @@ struct SettingsScreen: View {
             }
         }
     }
+
     private func restore(_ backup: Backup, replace: Bool) {
         var next = store.library
         do {

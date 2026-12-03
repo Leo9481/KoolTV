@@ -15,7 +15,7 @@ final class RemoteTests: XCTestCase {
             if !first.hasFocus { remote.press(.down) }
         }
         XCTAssertTrue(first.hasFocus)
-        remote.press(.down)
+        remote.press(.right)
         XCTAssertTrue(second.hasFocus)
         remote.press(.select, forDuration: 1.2)
         let action = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Move up")).firstMatch
