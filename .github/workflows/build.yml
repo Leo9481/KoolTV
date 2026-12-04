@@ -2,6 +2,10 @@ name: Build tvOS
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "Sources/iOS/**"
+      - "Assets-iOS.xcassets/**"
+      - ".github/workflows/build-ios.yml"
   workflow_dispatch:
 permissions:
   contents: read

@@ -2,11 +2,16 @@ name: KoolTV
 options:
   deploymentTarget:
     tvOS: "17.0"
+    iOS: "17.0"
 targets:
   KoolTV:
     type: application
     platform: tvOS
-    sources: [Sources, Assets.xcassets]
+    sources:
+      - path: Sources
+        excludes:
+          - "iOS/**"
+      - path: Assets.xcassets
     info:
       path: build/metadata/KoolTV-Info.plist
       properties:
@@ -18,6 +23,40 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: KoolTV
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        SWIFT_VERSION: "5.0"
+  KoolTV-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/Library.swift
+      - path: Sources/Provider.swift
+      - path: Sources/Store.swift
+      - path: Sources/iOS
+      - path: Assets-iOS.xcassets
+    info:
+      path: build/metadata/KoolTV-iOS-Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsForMedia: true
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kooltv.player.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: KoolTV
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
   KoolTVUITests:
     type: bundle.ui-testing
@@ -36,3 +75,7 @@ schemes:
         KoolTV: all
     test:
       targets: [KoolTVUITests]
+  KoolTV-iOS:
+    build:
+      targets:
+        KoolTV-iOS: all
