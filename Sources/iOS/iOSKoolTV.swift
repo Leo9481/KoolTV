@@ -42,6 +42,12 @@ struct iOSRootView: View {
     }
 }
 
+private struct iOSPlaybackSession: Identifiable {
+    let id = UUID()
+    let channels: [Channel]
+    let initialChannel: Channel
+}
+
 struct iOSChannelBrowser: View {
     let favoritesOnly: Bool
 
@@ -49,8 +55,7 @@ struct iOSChannelBrowser: View {
     @State private var query = ""
     @AppStorage("selectedCountry") private var country: String?
     @State private var category: String?
-    @State private var playing: Channel?
-    @State private var playingQueue: [Channel] = []
+    @State private var session: iOSPlaybackSession?
     @State private var editing: Channel?
     @State private var deleting: Channel?
     @State private var toast: String?
@@ -219,8 +224,7 @@ struct iOSChannelBrowser: View {
                                         channel: channel,
                                         isFavorite: starred.contains(channel.id),
                                         onPlay: {
-                                            playingQueue = list
-                                            playing = channel
+                                            session = iOSPlaybackSession(channels: list, initialChannel: channel)
                                         },
                                         onToggleFavorite: { toggleFavorite(channel) }
                                     )
@@ -280,8 +284,8 @@ struct iOSChannelBrowser: View {
             .onChange(of: store.categories) { _, next in
                 if let selected = category, !next.contains(selected) { category = nil }
             }
-            .fullScreenCover(item: $playing) { ch in
-                iOSPlayerScreen(channels: playingQueue, initialChannel: ch)
+            .fullScreenCover(item: $session) { active in
+                iOSPlayerScreen(channels: active.channels, initialChannel: active.initialChannel)
             }
             .sheet(item: $editing) { ch in
                 iOSEditor(channel: ch)

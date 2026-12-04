@@ -12,12 +12,18 @@ import SwiftUI
     }
 }
 
+private struct PlaybackSession: Identifiable {
+    let id = UUID()
+    let channels: [Channel]
+    let initialChannel: Channel
+}
+
 struct Home: View {
     @EnvironmentObject var store: Store
     @StateObject private var preview = PreviewController()
     @State private var favorites = true
     @State private var query = ""
-    @State private var playing: Channel?
+    @State private var playing: PlaybackSession?
     @State private var editing: Channel?
     @FocusState private var focusedChannel: String?
     @State private var lastChannel: String?
@@ -27,7 +33,6 @@ struct Home: View {
     @State private var deleting: Channel?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
-    @State private var playingQueue: [Channel] = []
     @Namespace private var navigationScope
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 28), count: 4)
@@ -287,9 +292,8 @@ struct Home: View {
                                                 useContextMenu: favorites || channel.manual,
                                                 onSelect: {
                                                     preview.stop()
-                                                    playingQueue = visible
                                                     lastChannel = channel.id
-                                                    playing = channel
+                                                    playing = PlaybackSession(channels: visible, initialChannel: channel)
                                                 },
                                                 onDirectFavorite: {
                                                     toggleFavorite(channel, visible: visible)
@@ -356,8 +360,8 @@ struct Home: View {
                 if let selected = category, !next.contains(selected) { category = nil }
             }
             .onDisappear { preview.stop() }
-            .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) {
-                PlayerScreen(channels: playingQueue, initialChannel: $0) { zapped in
+            .fullScreenCover(item: $playing, onDismiss: { focusedChannel = lastChannel }) { session in
+                PlayerScreen(channels: session.channels, initialChannel: session.initialChannel) { zapped in
                     lastChannel = zapped.id
                 }
             }
