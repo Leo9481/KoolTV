@@ -4,7 +4,7 @@
     const KOOL_CATALOGUE = "https://kool.to/live/catalog/live/channels.json";
     const KOOL_RESOLVE = "https://kool.to/live/resolve";
     const MAX_PAGES = 500;
-    const RENDER_CHUNK = 120;
+    const RENDER_CHUNK = 40;
     function getGridCols() {
         return (window.innerWidth / Math.max(window.innerHeight, 1)) >= 2.0 ? 5 : 4;
     }
@@ -425,8 +425,7 @@
         const card = document.createElement("div");
         card.className = "poster-card";
         card.dataset.idx = String(idx);
-        card.style.setProperty("--card-glow", accent.glow);
-        card.style.background = `linear-gradient(135deg, ${accent.bg}44 0%, #1a1d28 52%, #0e1017 100%)`;
+        card.style.borderTop = `5px solid ${accent.bg}`;
 
         const wm = document.createElement("div");
         wm.className = "poster-watermark";
@@ -558,8 +557,13 @@
     }
 
     // --- Focus Rendering ---
-    function clearFocusClasses() {
-        document.querySelectorAll(".focused").forEach((el) => el.classList.remove("focused"));
+    let lastFocusedEl = null;
+
+    function setFocusedEl(el) {
+        if (lastFocusedEl === el) return;
+        if (lastFocusedEl) lastFocusedEl.classList.remove("focused");
+        lastFocusedEl = el || null;
+        if (lastFocusedEl) lastFocusedEl.classList.add("focused");
     }
 
     function getVisibleFilterEls() {
@@ -578,39 +582,37 @@
     }
 
     function applyFocus() {
-        clearFocusClasses();
+        let target = null;
 
         if (state.zone === "sidebar") {
             const items = [els.navFavourites, els.navAll, els.navSettings];
             state.sidebarIdx = Math.max(0, Math.min(state.sidebarIdx, items.length - 1));
-            items[state.sidebarIdx].classList.add("focused");
+            target = items[state.sidebarIdx];
         } else if (state.zone === "filter") {
             const items = getVisibleFilterEls();
             state.filterIdx = Math.max(0, Math.min(state.filterIdx, items.length - 1));
-            if (items[state.filterIdx]) {
-                items[state.filterIdx].classList.add("focused");
-            }
+            target = items[state.filterIdx] || null;
         } else if (state.zone === "grid" && state.visible.length > 0) {
             state.gridIdx = Math.max(0, Math.min(state.gridIdx, state.visible.length - 1));
             ensureRendered(state.gridIdx);
-            const card = els.channelGrid.children[state.gridIdx];
-            if (card) {
-                card.classList.add("focused");
-                card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            target = els.channelGrid.children[state.gridIdx] || null;
+            if (target) {
+                target.scrollIntoView({ block: "nearest" });
             }
         } else if (state.zone === "country-modal" || state.zone === "settings-modal") {
             const items = getModalEls(state.zone);
             state.modalIdx = Math.max(0, Math.min(state.modalIdx, items.length - 1));
-            if (items[state.modalIdx]) {
-                items[state.modalIdx].classList.add("focused");
-                items[state.modalIdx].scrollIntoView({ block: "nearest" });
+            target = items[state.modalIdx] || null;
+            if (target) {
+                target.scrollIntoView({ block: "nearest" });
             }
         } else if (state.zone === "player-error") {
             const items = getErrorEls();
             state.errorIdx = Math.max(0, Math.min(state.errorIdx, items.length - 1));
-            if (items[state.errorIdx]) items[state.errorIdx].classList.add("focused");
+            target = items[state.errorIdx] || null;
         }
 
+        setFocusedEl(target);
         updateHero();
     }
 

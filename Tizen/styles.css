@@ -23,10 +23,7 @@ html, body {
     overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     color: var(--text);
-    background:
-        radial-gradient(circle at 12% 10%, rgba(28, 34, 58, 0.95), transparent 52%),
-        radial-gradient(circle at 88% 8%, rgba(230, 56, 79, 0.14), transparent 45%),
-        var(--canvas);
+    background: var(--canvas);
 }
 
 /* CRITICAL for Samsung Tizen AVPlay: video renders behind DOM */
@@ -87,10 +84,7 @@ body.html-video-active #html-video {
     height: 100vh;
     padding: 36px 48px;
     gap: 36px;
-    background:
-        radial-gradient(circle at 12% 10%, rgba(28, 34, 58, 0.95), transparent 52%),
-        radial-gradient(circle at 88% 8%, rgba(230, 56, 79, 0.14), transparent 45%),
-        var(--canvas);
+    background: var(--canvas);
 }
 
 /* Sidebar */
@@ -403,8 +397,9 @@ body.html-video-active #html-video {
 .poster-card {
     position: relative;
     height: 186px;
-    border-radius: 18px;
-    border: 1.5px solid rgba(255, 255, 255, 0.10);
+    border-radius: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.10);
+    background: var(--surface);
     overflow: hidden;
     padding: 16px;
     display: flex;
@@ -412,23 +407,22 @@ body.html-video-active #html-video {
     justify-content: space-between;
     cursor: pointer;
     outline: none;
-    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    contain: layout style paint;
 }
 
 .poster-card.focused {
-    transform: scale(1.06);
-    border: 3.5px solid rgba(255, 255, 255, 0.95);
-    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.65), 0 0 28px var(--card-glow, rgba(230, 56, 79, 0.45));
+    border: 4px solid #ffffff;
+    background: var(--surface-elevated);
     z-index: 4;
 }
 
 .poster-watermark {
     position: absolute;
-    right: -6px;
-    bottom: -18px;
-    font-size: 92px;
+    right: -4px;
+    bottom: -16px;
+    font-size: 88px;
     font-weight: 900;
-    color: rgba(255, 255, 255, 0.065);
+    color: rgba(255, 255, 255, 0.06);
     pointer-events: none;
     line-height: 1;
 }
@@ -445,10 +439,10 @@ body.html-video-active #html-video {
 .poster-country {
     padding: 3px 10px;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.38);
+    background: rgba(0, 0, 0, 0.42);
     font-size: 14px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.80);
+    color: rgba(255, 255, 255, 0.85);
     max-width: 150px;
     white-space: nowrap;
     overflow: hidden;
@@ -458,7 +452,6 @@ body.html-video-active #html-video {
 .poster-star {
     color: var(--gold);
     font-size: 22px;
-    text-shadow: 0 0 8px rgba(247, 189, 61, 0.7);
 }
 
 .poster-name {
@@ -470,7 +463,6 @@ body.html-video-active #html-video {
     font-weight: 800;
     line-height: 1.2;
     color: #fff;
-    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
