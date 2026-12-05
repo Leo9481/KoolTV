@@ -1,0 +1,34 @@
+name: Build Tizen
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Tizen/**"
+      - ".github/workflows/build-tizen.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Tizen/**"
+      - ".github/workflows/build-tizen.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-tizen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Tizen web app
+        run: |
+          node --check Tizen/app.js
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("Tizen/config.xml")'
+      - name: Package KoolTV-Tizen.wgt
+        run: |
+          (cd Tizen && zip -qr ../KoolTV-Tizen.wgt config.xml index.html styles.css app.js icon.png)
+          unzip -tq KoolTV-Tizen.wgt
+          unzip -l KoolTV-Tizen.wgt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KoolTV-Tizen
+          path: KoolTV-Tizen.wgt
+          if-no-files-found: error
