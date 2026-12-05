@@ -41,16 +41,27 @@ body.fullscreen-playing #app-shell {
 
 #av-player {
     position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    display: none;
     z-index: 0;
     pointer-events: none;
 }
 
+body.fullscreen-playing #av-player {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+
 #html-video {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: 100vw;
     height: 100vh;
     object-fit: contain;
@@ -76,6 +87,10 @@ body.html-video-active #html-video {
     height: 100vh;
     padding: 36px 48px;
     gap: 36px;
+    background:
+        radial-gradient(circle at 12% 10%, rgba(28, 34, 58, 0.95), transparent 52%),
+        radial-gradient(circle at 88% 8%, rgba(230, 56, 79, 0.14), transparent 45%),
+        var(--canvas);
 }
 
 /* Sidebar */
@@ -486,7 +501,10 @@ body.html-video-active #html-video {
 /* Modals (100% opaque dark backdrop) */
 .modal {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 20;
     background: rgba(10, 12, 18, 0.96);
     display: flex;
@@ -612,7 +630,10 @@ body.html-video-active #html-video {
 /* Fullscreen Player Overlay */
 #player-overlay {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 10;
     background: transparent;
     display: flex;
