@@ -4,8 +4,10 @@
     const KOOL_CATALOGUE = "https://kool.to/live/catalog/live/channels.json";
     const KOOL_RESOLVE = "https://kool.to/live/resolve";
     const MAX_PAGES = 500;
-    const GRID_COLS = 4;
     const RENDER_CHUNK = 120;
+    function getGridCols() {
+        return (window.innerWidth / Math.max(window.innerHeight, 1)) >= 2.0 ? 5 : 4;
+    }
 
     const STORAGE_KEYS = {
         library: "KoolTV.library.v1",
@@ -474,7 +476,8 @@
     }
 
     function ensureRendered(index) {
-        while (state.renderedCount <= index + GRID_COLS * 3 && state.renderedCount < state.visible.length) {
+        const cols = getGridCols();
+        while (state.renderedCount <= index + cols * 3 && state.renderedCount < state.visible.length) {
             appendNextChunk();
         }
     }
@@ -731,8 +734,12 @@
             if (hasAVPlay) {
                 const avplay = window.webapis.avplay;
                 avplay.open(streamUrl);
-                avplay.setDisplayRect(0, 0, 1920, 1080);
-                try { avplay.setDisplayMethod("PLAYER_DISPLAY_MODE_FULL_SCREEN"); } catch (_) {}
+                avplay.setDisplayRect(0, 0, window.innerWidth || 1920, window.innerHeight || 1080);
+                try {
+                    avplay.setDisplayMethod(
+                        state.aspectFill ? "PLAYER_DISPLAY_MODE_FULL_SCREEN" : "PLAYER_DISPLAY_MODE_LETTER_BOX"
+                    );
+                } catch (_) {}
                 avplay.setListener({
                     onbufferingstart: () => {
                         if (token === state.playToken) els.playerLoading.classList.remove("hidden");
@@ -840,12 +847,26 @@
         if (typeof window.tizen !== "undefined" && tizen.tvinputdevice) {
             const keys = [
                 "MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop",
-                "ChannelUp", "ChannelDown", "ColorF0Red",
+                "ChannelUp", "ChannelDown", "ColorF0Red", "ColorF1Green",
             ];
             for (const key of keys) {
                 try { tizen.tvinputdevice.registerKey(key); } catch (_) {}
             }
         }
+    }
+
+    function toggleAspectMode() {
+        state.aspectFill = !state.aspectFill;
+        if (hasAVPlay) {
+            try {
+                window.webapis.avplay.setDisplayMethod(
+                    state.aspectFill ? "PLAYER_DISPLAY_MODE_FULL_SCREEN" : "PLAYER_DISPLAY_MODE_LETTER_BOX"
+                );
+            } catch (_) {}
+        } else {
+            els.htmlVideo.style.objectFit = state.aspectFill ? "cover" : "contain";
+        }
+        showToast(state.aspectFill ? "Aspect: Fill (21:9)" : "Aspect: Fit (Original)");
     }
 
     function isBackKey(e) {
@@ -885,6 +906,11 @@
                 flashOSD();
                 return;
             }
+            if (e.keyCode === 404) {
+                e.preventDefault();
+                toggleAspectMode();
+                return;
+            }
             return;
         }
 
@@ -903,19 +929,20 @@
         // Country or Settings modal keys
         if (state.zone === "country-modal" || state.zone === "settings-modal") {
             const items = getModalEls(state.zone);
+            const cols = getGridCols();
             if (isBackKey(e)) { e.preventDefault(); closeModals(); return; }
             if (state.zone === "country-modal") {
                 if (e.key === "ArrowRight") { e.preventDefault(); state.modalIdx = Math.min(items.length - 1, state.modalIdx + 1); applyFocus(); return; }
                 if (e.key === "ArrowLeft") { e.preventDefault(); state.modalIdx = Math.max(0, state.modalIdx - 1); applyFocus(); return; }
                 if (e.key === "ArrowDown") {
                     e.preventDefault();
-                    state.modalIdx = state.modalIdx === 0 ? 1 : Math.min(items.length - 1, state.modalIdx + 4);
+                    state.modalIdx = state.modalIdx === 0 ? 1 : Math.min(items.length - 1, state.modalIdx + cols);
                     applyFocus();
                     return;
                 }
                 if (e.key === "ArrowUp") {
                     e.preventDefault();
-                    state.modalIdx = state.modalIdx <= 4 ? 0 : state.modalIdx - 4;
+                    state.modalIdx = state.modalIdx <= cols ? 0 : state.modalIdx - cols;
                     applyFocus();
                     return;
                 }
@@ -1002,6 +1029,7 @@
                 else el?.click();
             }
         } else if (state.zone === "grid") {
+            const cols = getGridCols();
             if (e.key === "ArrowRight") {
                 e.preventDefault();
                 if (state.gridIdx + 1 < state.visible.length) {
@@ -1010,7 +1038,7 @@
                 }
             } else if (e.key === "ArrowLeft") {
                 e.preventDefault();
-                if (state.gridIdx % GRID_COLS === 0) {
+                if (state.gridIdx % cols === 0) {
                     state.zone = "sidebar";
                 } else {
                     state.gridIdx--;
@@ -1018,8 +1046,8 @@
                 applyFocus();
             } else if (e.key === "ArrowDown") {
                 e.preventDefault();
-                if (state.gridIdx + GRID_COLS < state.visible.length) {
-                    state.gridIdx += GRID_COLS;
+                if (state.gridIdx + cols < state.visible.length) {
+                    state.gridIdx += cols;
                     applyFocus();
                 } else if (state.gridIdx < state.visible.length - 1) {
                     state.gridIdx = state.visible.length - 1;
@@ -1027,8 +1055,8 @@
                 }
             } else if (e.key === "ArrowUp") {
                 e.preventDefault();
-                if (state.gridIdx - GRID_COLS >= 0) {
-                    state.gridIdx -= GRID_COLS;
+                if (state.gridIdx - cols >= 0) {
+                    state.gridIdx -= cols;
                 } else {
                     state.zone = "filter";
                 }
