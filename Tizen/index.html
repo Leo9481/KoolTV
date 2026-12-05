@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KoolTV</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+    <!-- Native Samsung Tizen AVPlay hardware video plane -->
+    <object id="av-player" type="application/avplayer" aria-hidden="true"></object>
+    <!-- Fallback HTML5 video element for browser preview -->
+    <video id="html-video" playsinline></video>
+
+    <!-- Main Browse Shell -->
+    <div id="app-shell">
+        <aside id="sidebar">
+            <div class="brand">
+                <span class="brand-dot"></span>
+                <div>
+                    <div class="brand-title">KoolTV</div>
+                    <div class="brand-sub">LIVE TV</div>
+                </div>
+            </div>
+
+            <nav class="nav-list">
+                <button id="nav-favourites" class="nav-btn focusable" data-zone="sidebar" data-idx="0">
+                    <span class="nav-bar"></span>
+                    <span class="nav-label">★ Favourites</span>
+                    <span id="count-favourites" class="nav-count">0</span>
+                </button>
+                <button id="nav-all" class="nav-btn focusable" data-zone="sidebar" data-idx="1">
+                    <span class="nav-bar"></span>
+                    <span class="nav-label">📺 All channels</span>
+                    <span id="count-all" class="nav-count">0</span>
+                </button>
+
+                <div class="nav-divider"></div>
+
+                <button id="nav-settings" class="nav-btn focusable" data-zone="sidebar" data-idx="2">
+                    <span class="nav-bar"></span>
+                    <span class="nav-label">⚙ Settings</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-hints">
+                <div>▶ Press Select to watch</div>
+                <div>★ Hold Select / Red to favourite</div>
+                <div>▲▼ In player: Zap channels</div>
+            </div>
+        </aside>
+
+        <main id="content">
+            <!-- Top Focused-Channel Hero Bar -->
+            <section id="hero-bar">
+                <div id="hero-badge" class="hero-badge">TV</div>
+                <div class="hero-info">
+                    <div class="hero-title-row">
+                        <h1 id="hero-title">KoolTV Live</h1>
+                        <span id="hero-star" class="hero-star hidden">★</span>
+                    </div>
+                    <div class="hero-meta">
+                        <span id="hero-country" class="pill hidden"></span>
+                        <span id="hero-hint" class="hero-hint">Select a channel to watch · ▲▼ to zap in fullscreen</span>
+                    </div>
+                </div>
+                <div class="hero-right">
+                    <span id="status-pill" class="status-pill hidden"></span>
+                </div>
+            </section>
+
+            <!-- Compact Search & Filter Bar -->
+            <section id="filter-bar">
+                <input id="search-input" class="filter-input focusable" data-zone="filter" data-idx="0"
+                       type="text" placeholder="Search channels…" autocomplete="off">
+                <button id="country-btn" class="filter-btn focusable" data-zone="filter" data-idx="1">
+                    🌐 <span id="country-label">Country</span> ▾
+                </button>
+                <button id="sky-btn" class="filter-btn focusable" data-zone="filter" data-idx="2">
+                    🔍 Sky
+                </button>
+                <div class="filter-spacer"></div>
+                <span id="visible-count" class="count-pill">0 channels</span>
+            </section>
+
+            <!-- 4-Column Broadcast Poster Grid -->
+            <section id="grid-wrap">
+                <div id="empty-state" class="empty-state hidden">
+                    <div id="empty-title" class="empty-title">No channels</div>
+                    <div id="empty-sub" class="empty-sub">Open Settings to load Kool.to Live TV.</div>
+                </div>
+                <div id="channel-grid"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Country Picker Modal -->
+    <div id="country-modal" class="modal hidden">
+        <div class="modal-card modal-country">
+            <div class="modal-header">
+                <h2>Select Country</h2>
+                <button id="country-close" class="action-btn modal-focusable" data-modal="country">Close</button>
+            </div>
+            <div id="country-list" class="country-grid"></div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2>Settings</h2>
+                <button id="settings-done" class="action-btn modal-focusable" data-modal="settings">Done</button>
+            </div>
+
+            <div class="settings-section">
+                <h3>Live TV Provider</h3>
+                <button id="btn-load-kool" class="action-btn prominent modal-focusable" data-modal="settings">Load Kool.to Live TV</button>
+                <input id="custom-source-input" class="modal-input modal-focusable" data-modal="settings"
+                       type="text" placeholder="HTTPS catalogue URL">
+                <button id="btn-load-custom" class="action-btn modal-focusable" data-modal="settings">Load or refresh channels</button>
+            </div>
+
+            <div class="settings-section">
+                <h3>Favourites Backup</h3>
+                <input id="backup-url-input" class="modal-input modal-focusable" data-modal="settings"
+                       type="text" placeholder="Private HTTPS backup file URL">
+                <div class="btn-row">
+                    <button id="btn-export" class="action-btn modal-focusable" data-modal="settings">Export</button>
+                    <button id="btn-restore-merge" class="action-btn modal-focusable" data-modal="settings">Restore (Merge)</button>
+                    <button id="btn-restore-replace" class="action-btn destructive modal-focusable" data-modal="settings">Restore (Replace)</button>
+                </div>
+            </div>
+
+            <div id="settings-status" class="settings-status hidden"></div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Player Overlay (transparent background so AVPlay video plane shows through!) -->
+    <div id="player-overlay" class="hidden">
+        <div id="player-loading" class="player-loading hidden">
+            <div class="spinner"></div>
+            <div id="player-loading-text">Tuning channel…</div>
+        </div>
+
+        <div id="player-error" class="player-error hidden">
+            <div class="error-icon">⚠</div>
+            <div id="player-error-title" class="error-title">Unable to play channel</div>
+            <div id="player-error-detail" class="error-detail"></div>
+            <div class="btn-row">
+                <button id="err-prev" class="action-btn err-focusable">Previous</button>
+                <button id="err-retry" class="action-btn prominent err-focusable">Retry</button>
+                <button id="err-next" class="action-btn err-focusable">Next</button>
+                <button id="err-back" class="action-btn err-focusable">Back to channels</button>
+            </div>
+        </div>
+
+        <div id="player-osd" class="player-osd hidden">
+            <div id="osd-badge" class="osd-badge">TV</div>
+            <div class="osd-text">
+                <div class="osd-title-row">
+                    <span id="osd-name">Channel</span>
+                    <span id="osd-star" class="hero-star hidden">★</span>
+                </div>
+                <div class="osd-sub">
+                    <span id="osd-index" class="pill">1 / 1</span>
+                    <span id="osd-country"></span>
+                    <span class="osd-hint">▲▼ / CH± Change channel · ⏯ Play/Pause · Back Exit</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Banner -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

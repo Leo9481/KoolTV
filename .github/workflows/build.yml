@@ -6,6 +6,8 @@ on:
       - "Sources/iOS/**"
       - "Assets-iOS.xcassets/**"
       - ".github/workflows/build-ios.yml"
+      - "Tizen/**"
+      - ".github/workflows/build-tizen.yml"
   workflow_dispatch:
 permissions:
   contents: read
