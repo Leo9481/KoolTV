@@ -924,7 +924,7 @@
             if (e.key === "ArrowRight") { e.preventDefault(); state.errorIdx = Math.min(items.length - 1, state.errorIdx + 1); applyFocus(); return; }
             if (e.key === "ArrowUp" || e.keyCode === 427) { e.preventDefault(); stepPlayerChannel(-1); return; }
             if (e.key === "ArrowDown" || e.keyCode === 428) { e.preventDefault(); stepPlayerChannel(1); return; }
-            if (e.key === "Enter") { e.preventDefault(); items[state.errorIdx]?.click(); return; }
+            if (e.key === "Enter") { e.preventDefault(); if (items[state.errorIdx]) items[state.errorIdx].click(); return; }
             return;
         }
 
@@ -956,7 +956,7 @@
                 e.preventDefault();
                 const el = items[state.modalIdx];
                 if (el && el.tagName === "INPUT") el.focus();
-                else el?.click();
+                else if (el) el.click();
                 return;
             }
             return;
@@ -1028,7 +1028,7 @@
                 e.preventDefault();
                 const el = items[state.filterIdx];
                 if (el === els.searchInput) el.focus();
-                else el?.click();
+                else if (el) el.click();
             }
         } else if (state.zone === "grid") {
             const cols = getGridCols();
