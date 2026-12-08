@@ -248,14 +248,18 @@ final class EPGStore: ObservableObject {
     @Published private(set) var status: String?
     @Published private(set) var loadedChannelCount = 0
 
+    static let defaultItalyURL = URL(string: "https://epgshare01.online/epgshare01/epg_ripper_IT1.xml.gz")!
+
     private var programsByNormalizedName: [String: [EPGProgram]] = [:]
     private var lastLoadedAt: Date?
     private let defaults: UserDefaults?
     private static let urlKey = "KoolTV.epgURL"
+    private static let disabledKey = "KoolTV.epgDisabled"
     private static let session = URLSession(configuration: .ephemeral)
 
     var savedURLString: String {
-        defaults?.string(forKey: Self.urlKey) ?? ""
+        if defaults?.bool(forKey: Self.disabledKey) == true { return "" }
+        return defaults?.string(forKey: Self.urlKey) ?? Self.defaultItalyURL.absoluteString
     }
 
     init(defaults: UserDefaults? = nil) {
@@ -283,6 +287,7 @@ final class EPGStore: ObservableObject {
 
     func clear() {
         defaults?.removeObject(forKey: Self.urlKey)
+        defaults?.set(true, forKey: Self.disabledKey)
         programsByNormalizedName = [:]
         loadedChannelCount = 0
         lastLoadedAt = nil
@@ -291,8 +296,12 @@ final class EPGStore: ObservableObject {
     }
 
     func refreshIfConfigured(force: Bool = false) async {
-        guard let raw = defaults?.string(forKey: Self.urlKey),
-              let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") { return }
+        #endif
+        guard defaults?.bool(forKey: Self.disabledKey) != true else { return }
+        let raw = defaults?.string(forKey: Self.urlKey) ?? Self.defaultItalyURL.absoluteString
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               https(url) else { return }
         if !force, let lastLoadedAt, Date().timeIntervalSince(lastLoadedAt) < 4 * 3600 {
             return
@@ -305,7 +314,7 @@ final class EPGStore: ObservableObject {
         guard https(address) else { return "Enter a valid HTTPS XMLTV URL." }
         status = "Loading TV Guide…"
         do {
-            var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+            let request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             let (bytes, response) = try await Self.session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, https(http.url), (200..<300).contains(http.statusCode),
                   http.expectedContentLength <= Int64(EPG.maxCompressedBytes) else {
@@ -327,7 +336,10 @@ final class EPGStore: ObservableObject {
             programsByNormalizedName = parsed
             loadedChannelCount = parsed.count
             lastLoadedAt = Date()
-            if saveURL { defaults?.set(address.absoluteString, forKey: Self.urlKey) }
+            if saveURL {
+                defaults?.set(false, forKey: Self.disabledKey)
+                defaults?.set(address.absoluteString, forKey: Self.urlKey)
+            }
             status = nil
             revision &+= 1
             return "Loaded TV Guide for \(parsed.count) channels."

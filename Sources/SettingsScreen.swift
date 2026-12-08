@@ -102,16 +102,23 @@ struct SettingsScreen: View {
                                     .foregroundStyle(.white.opacity(0.65))
                             }
                         }
-                        Text("Enter an HTTPS XMLTV guide URL (.xml or .xml.gz) to show what's airing live on poster cards, the hero bar, and while zapping.")
+                        Text("Automatically loads the Italian XMLTV guide on launch, or paste any custom HTTPS .xml / .xml.gz URL below.")
                             .font(.callout)
                             .foregroundStyle(.white.opacity(0.65))
+                        Button("Load Italy TV Guide") {
+                            epgAddress = EPGStore.defaultItalyURL.absoluteString
+                            run { await epg.load(from: EPGStore.defaultItalyURL) }
+                        }
+                        .buttonStyle(ActionPillButtonStyle(prominent: true))
+                        .disabled(task != nil)
+
                         TextField("HTTPS XMLTV URL (.xml or .xml.gz)", text: $epgAddress)
                         HStack(spacing: 18) {
-                            Button("Load TV Guide") {
+                            Button("Load custom TV Guide") {
                                 guard let url = epgURL else { return }
                                 run { await epg.load(from: url) }
                             }
-                            .buttonStyle(ActionPillButtonStyle(prominent: true))
+                            .buttonStyle(ActionPillButtonStyle())
                             .disabled(task != nil || epgURL == nil)
 
                             if !epg.savedURLString.isEmpty || epg.loadedChannelCount > 0 {
