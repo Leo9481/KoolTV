@@ -7,6 +7,7 @@ on:
       - "Sources/Library.swift"
       - "Sources/Provider.swift"
       - "Sources/Store.swift"
+      - "Sources/EPG.swift"
       - "Assets-iOS.xcassets/**"
       - "project.yml"
       - ".github/workflows/build-ios.yml"
@@ -17,6 +18,7 @@ on:
       - "Sources/Library.swift"
       - "Sources/Provider.swift"
       - "Sources/Store.swift"
+      - "Sources/EPG.swift"
       - "Assets-iOS.xcassets/**"
       - "project.yml"
       - ".github/workflows/build-ios.yml"
@@ -25,7 +27,7 @@ permissions:
   contents: read
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen

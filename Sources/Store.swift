@@ -101,10 +101,33 @@ import SwiftUI
                     catalogueStatus = error ?? "Could not save Kool.to channels."
                     return
                 }
+                defaults?.set(Date().timeIntervalSince1970, forKey: Self.lastRefreshKey)
             }
             catalogueStatus = nil
         } catch {
             catalogueStatus = Task.isCancelled ? nil : "Could not load Kool.to. Retry in Settings."
+        }
+    }
+
+    private static let lastRefreshKey = "KoolTV.lastCatalogueRefresh"
+
+    func refreshIfStale(maxAge: TimeInterval = 6 * 3600) async {
+        guard readable, let source = library.source, catalogueStatus == nil else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-KoolTVRemoteTest") { return }
+        #endif
+        let last = defaults?.double(forKey: Self.lastRefreshKey) ?? 0
+        if last > 0 && Date().timeIntervalSince1970 - last < maxAge { return }
+        do {
+            let channels = try await provider.catalogue(at: source)
+            try Task.checkCancellation()
+            var next = library
+            try next.apply(channels, from: source)
+            if save(next) {
+                defaults?.set(Date().timeIntervalSince1970, forKey: Self.lastRefreshKey)
+            }
+        } catch {
+            // Silent background refresh: keep existing catalogue on transient errors.
         }
     }
 

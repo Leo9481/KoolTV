@@ -134,6 +134,7 @@ final class PreviewController: ObservableObject {
 struct HeroPreviewBar: View {
     let channel: Channel?
     let isFavorite: Bool
+    let nowNext: EPGNowNext?
     @ObservedObject var preview: PreviewController
 
     var body: some View {
@@ -158,7 +159,7 @@ struct HeroPreviewBar: View {
                 .frame(width: 82, height: 82)
                 .shadow(color: accent.opacity(0.45), radius: 12, y: 4)
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
                         Text(channel.name)
                             .font(.title2.bold())
@@ -168,6 +169,36 @@ struct HeroPreviewBar: View {
                             Image(systemName: "star.fill")
                                 .font(.callout)
                                 .foregroundStyle(Theme.gold)
+                        }
+                    }
+
+                    if let nowNext {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Text(nowNext.now.title)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .lineLimit(1)
+                                Text(nowNext.now.timeRange)
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.14))
+                                    Capsule()
+                                        .fill(Theme.accent)
+                                        .frame(width: max(4, geo.size.width * nowNext.now.progress()))
+                                }
+                            }
+                            .frame(maxWidth: 460, maxHeight: 5)
+                            if let next = nowNext.next {
+                                Text("Next: \(next.title) (\(next.timeRange))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.55))
+                                    .lineLimit(1)
+                            }
                         }
                     }
 

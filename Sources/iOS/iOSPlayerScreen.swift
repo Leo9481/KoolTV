@@ -10,6 +10,7 @@ struct iOSPlayerScreen: View {
     var onChannelChange: (Channel) -> Void = { _ in }
 
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.dismiss) private var dismiss
     @State private var currentIndex: Int
     @State private var player: AVPlayer?
@@ -17,6 +18,8 @@ struct iOSPlayerScreen: View {
     @State private var failureDetail: String?
     @State private var loading = true
     @State private var attempt = 0
+    @State private var hadStartedPlaying = false
+    @State private var autoRetried = false
     @State private var subscriptions = Set<AnyCancellable>()
 
     init(channels: [Channel], initialChannel: Channel, onChannelChange: @escaping (Channel) -> Void = { _ in }) {
@@ -36,6 +39,7 @@ struct iOSPlayerScreen: View {
     }
 
     var body: some View {
+        let nowNext = epg.nowNext(for: channel)
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -65,9 +69,12 @@ struct iOSPlayerScreen: View {
                             }
                             .buttonStyle(.bordered)
                         }
-                        Button("Retry") { attempt += 1 }
-                            .buttonStyle(.borderedProminent)
-                            .tint(iOSTheme.accent)
+                        Button("Retry") {
+                            autoRetried = false
+                            attempt += 1
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(iOSTheme.accent)
                         if channels.count > 1 {
                             Button {
                                 stepChannel(1)
@@ -113,7 +120,12 @@ struct iOSPlayerScreen: View {
                                     .font(.caption2.weight(.bold))
                                     .monospacedDigit()
                                     .foregroundStyle(.white.opacity(0.75))
-                                if let country = channel.country {
+                                if let nowNext {
+                                    Text(nowNext.now.title)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                        .lineLimit(1)
+                                } else if let country = channel.country {
                                     Text(country)
                                         .font(.caption2.weight(.semibold))
                                         .foregroundStyle(.white.opacity(0.65))
@@ -187,6 +199,7 @@ struct iOSPlayerScreen: View {
             failure = false
             failureDetail = nil
             loading = true
+            hadStartedPlaying = false
             do {
                 let url = try await store.provider.playback(for: channel)
                 try Task.checkCancellation()
@@ -201,8 +214,12 @@ struct iOSPlayerScreen: View {
                 active.publisher(for: \.status).receive(on: DispatchQueue.main).sink {
                     if $0 == .failed { fail(active.error?.localizedDescription) }
                 }.store(in: &subscriptions)
-                active.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink {
-                    loading = $0 == .waitingToPlayAtSpecifiedRate
+                active.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { status in
+                    loading = status == .waitingToPlayAtSpecifiedRate
+                    if status == .playing {
+                        hadStartedPlaying = true
+                        autoRetried = false
+                    }
                 }.store(in: &subscriptions)
                 NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
                     .receive(on: DispatchQueue.main).sink { note in
@@ -219,11 +236,18 @@ struct iOSPlayerScreen: View {
 
     private func stepChannel(_ delta: Int) {
         guard channels.count > 1 else { return }
+        autoRetried = false
         currentIndex = (currentIndex + delta + channels.count) % channels.count
         onChannelChange(channel)
     }
 
     private func fail(_ detail: String? = nil) {
+        if hadStartedPlaying && !autoRetried && channel.resolver != nil {
+            autoRetried = true
+            hadStartedPlaying = false
+            attempt += 1
+            return
+        }
         stop()
         loading = false
         failureDetail = detail
