@@ -2,8 +2,10 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.dismiss) private var dismiss
     @State private var source = ""
+    @State private var epgAddress = ""
     @State private var address = ""
     @State private var status = ""
     @State private var task: Task<Void, Never>?
@@ -12,6 +14,10 @@ struct SettingsScreen: View {
 
     private var sourceURL: URL? {
         guard let url = URL(string: source.trimmingCharacters(in: .whitespacesAndNewlines)), https(url) else { return nil }
+        return url
+    }
+    private var epgURL: URL? {
+        guard let url = URL(string: epgAddress.trimmingCharacters(in: .whitespacesAndNewlines)), https(url) else { return nil }
         return url
     }
     private var backupURL: URL? {
@@ -75,6 +81,49 @@ struct SettingsScreen: View {
                         }
                         .buttonStyle(ActionPillButtonStyle())
                         .disabled(task != nil || sourceURL == nil)
+                    }
+                    .padding(30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Theme.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                    )
+
+                    // TV Guide (XMLTV EPG) section
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            Text("TV Guide (XMLTV EPG)")
+                                .font(.title3.bold())
+                                .foregroundStyle(.white)
+                            Spacer()
+                            if epg.loadedChannelCount > 0 {
+                                Text("\(epg.loadedChannelCount) channels matched")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                        }
+                        Text("Enter an HTTPS XMLTV guide URL (.xml or .xml.gz) to show what's airing live on poster cards, the hero bar, and while zapping.")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.65))
+                        TextField("HTTPS XMLTV URL (.xml or .xml.gz)", text: $epgAddress)
+                        HStack(spacing: 18) {
+                            Button("Load TV Guide") {
+                                guard let url = epgURL else { return }
+                                run { await epg.load(from: url) }
+                            }
+                            .buttonStyle(ActionPillButtonStyle(prominent: true))
+                            .disabled(task != nil || epgURL == nil)
+
+                            if !epg.savedURLString.isEmpty || epg.loadedChannelCount > 0 {
+                                Button("Clear TV Guide") {
+                                    epg.clear()
+                                    epgAddress = ""
+                                    status = "Cleared TV Guide."
+                                }
+                                .buttonStyle(ActionPillButtonStyle(destructive: true))
+                                .disabled(task != nil)
+                            }
+                        }
                     }
                     .padding(30)
                     .background(
@@ -185,7 +234,10 @@ struct SettingsScreen: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { source = (store.library.source ?? KoolLive.catalogueURL).absoluteString }
+        .onAppear {
+            source = (store.library.source ?? KoolLive.catalogueURL).absoluteString
+            epgAddress = epg.savedURLString
+        }
         .onDisappear { task?.cancel() }
         .onChange(of: address) { _, _ in pending = nil }
         .confirmationDialog("Start a fresh library? The unreadable file will be preserved.", isPresented: $confirmingReset) {

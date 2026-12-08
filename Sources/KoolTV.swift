@@ -2,12 +2,27 @@ import SwiftUI
 
 @main struct KoolTVApp: App {
     @StateObject private var store = Store(defaults: .standard)
+    @StateObject private var epg = EPGStore(defaults: .standard)
     var body: some Scene {
         WindowGroup {
             Home()
                 .environmentObject(store)
+                .environmentObject(epg)
                 .preferredColorScheme(.dark)
-                .task { await store.loadDefaultIfNeeded() }
+                .task {
+                    await store.loadDefaultIfNeeded()
+                    await store.refreshIfStale()
+                    await epg.refreshIfConfigured()
+                }
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(60))
+                        guard !Task.isCancelled else { break }
+                        epg.tick()
+                        await store.refreshIfStale()
+                        await epg.refreshIfConfigured()
+                    }
+                }
         }
     }
 }
@@ -20,6 +35,7 @@ private struct PlaybackSession: Identifiable {
 
 struct Home: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var epg: EPGStore
     @StateObject private var preview = PreviewController()
     @State private var favorites = true
     @State private var query = ""
@@ -216,6 +232,7 @@ struct Home: View {
                         HeroPreviewBar(
                             channel: heroChannel,
                             isFavorite: heroChannel.map { starred.contains($0.id) } ?? false,
+                            nowNext: heroChannel.flatMap { epg.nowNext(for: $0) },
                             preview: preview
                         )
 
@@ -252,7 +269,7 @@ struct Home: View {
                         }
                         .focusSection()
 
-                        if let status = store.catalogueStatus {
+                        if let status = store.catalogueStatus ?? epg.status {
                             HStack(spacing: 10) {
                                 if status.hasPrefix("Loading") { ProgressView().scaleEffect(0.7).tint(.white) }
                                 Text(status).font(.caption).foregroundStyle(.white.opacity(0.85))
@@ -289,6 +306,7 @@ struct Home: View {
                                                 channel: channel,
                                                 isFavorite: starred.contains(channel.id),
                                                 isPreviewing: preview.activeChannelID == channel.id && preview.state == .playing,
+                                                nowNext: epg.nowNext(for: channel),
                                                 useContextMenu: favorites || channel.manual,
                                                 onSelect: {
                                                     preview.stop()
@@ -381,6 +399,7 @@ private struct ChannelPosterButton: View {
     let channel: Channel
     let isFavorite: Bool
     let isPreviewing: Bool
+    let nowNext: EPGNowNext?
     let useContextMenu: Bool
     let onSelect: () -> Void
     let onDirectFavorite: () -> Void
@@ -445,24 +464,24 @@ private struct ChannelPosterButton: View {
                         }
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
 
                     // Centered channel title (or logo + title)
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
                         if let logo = channel.logo {
                             AsyncImage(url: logo) { image in
                                 image.resizable().scaledToFit()
                             } placeholder: {
                                 EmptyView()
                             }
-                            .frame(height: 44)
+                            .frame(height: 40)
                         }
 
                         Text(channel.name)
                             .font(.headline.weight(.bold))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
-                            .lineLimit(3)
+                            .lineLimit(nowNext == nil ? 3 : 2)
                             .minimumScaleFactor(0.82)
                             .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
 
@@ -477,7 +496,26 @@ private struct ChannelPosterButton: View {
                     }
                     .padding(.horizontal, 6)
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
+
+                    if let nowNext {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(nowNext.now.title)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .lineLimit(1)
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.16))
+                                    Capsule()
+                                        .fill(Theme.accent)
+                                        .frame(width: max(4, geo.size.width * nowNext.now.progress()))
+                                }
+                            }
+                            .frame(height: 4)
+                        }
+                        .padding(.top, 2)
+                    }
                 }
                 .padding(16)
             }

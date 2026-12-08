@@ -10,6 +10,7 @@ struct PlayerScreen: View {
     var onChannelChange: (Channel) -> Void = { _ in }
 
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.dismiss) private var dismiss
     @State private var currentIndex: Int
     @State private var player: AVPlayer?
@@ -17,6 +18,8 @@ struct PlayerScreen: View {
     @State private var failureDetail: String?
     @State private var loading = true
     @State private var attempt = 0
+    @State private var hadStartedPlaying = false
+    @State private var autoRetried = false
     @State private var subscriptions = Set<AnyCancellable>()
     @State private var surfMode = true
     @State private var showOSD = true
@@ -66,8 +69,11 @@ struct PlayerScreen: View {
                             Button("Previous") { stepChannel(-1) }
                                 .buttonStyle(ActionPillButtonStyle())
                         }
-                        Button("Retry") { attempt += 1 }
-                            .buttonStyle(ActionPillButtonStyle(prominent: true))
+                        Button("Retry") {
+                            autoRetried = false
+                            attempt += 1
+                        }
+                        .buttonStyle(ActionPillButtonStyle(prominent: true))
                         if channels.count > 1 {
                             Button("Next") { stepChannel(1) }
                                 .buttonStyle(ActionPillButtonStyle())
@@ -157,6 +163,7 @@ struct PlayerScreen: View {
             failure = false
             failureDetail = nil
             loading = true
+            hadStartedPlaying = false
             flashOSD()
             do {
                 let url = try await store.provider.playback(for: channel)
@@ -172,8 +179,12 @@ struct PlayerScreen: View {
                 active.publisher(for: \.status).receive(on: DispatchQueue.main).sink {
                     if $0 == .failed { fail(active.error?.localizedDescription) }
                 }.store(in: &subscriptions)
-                active.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink {
-                    loading = $0 == .waitingToPlayAtSpecifiedRate
+                active.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { status in
+                    loading = status == .waitingToPlayAtSpecifiedRate
+                    if status == .playing {
+                        hadStartedPlaying = true
+                        autoRetried = false
+                    }
                 }.store(in: &subscriptions)
                 NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
                     .receive(on: DispatchQueue.main).sink { note in
@@ -195,6 +206,7 @@ struct PlayerScreen: View {
     private var channelOSDBanner: some View {
         let accent = Theme.accentColor(for: channel)
         let isFav = store.favoriteSet.contains(channel.id)
+        let nowNext = epg.nowNext(for: channel)
         return HStack(spacing: 18) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -211,7 +223,7 @@ struct PlayerScreen: View {
             }
             .frame(width: 60, height: 60)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Text(channel.name)
                         .font(.title3.bold())
@@ -222,6 +234,27 @@ struct PlayerScreen: View {
                             .font(.callout)
                             .foregroundStyle(Theme.gold)
                     }
+                }
+                if let nowNext {
+                    HStack(spacing: 10) {
+                        Text(nowNext.now.title)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1)
+                        Text(nowNext.now.timeRange)
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.14))
+                            Capsule()
+                                .fill(Theme.accent)
+                                .frame(width: max(4, geo.size.width * nowNext.now.progress()))
+                        }
+                    }
+                    .frame(maxWidth: 420, maxHeight: 4)
                 }
                 HStack(spacing: 10) {
                     Text("\(currentIndex + 1) / \(channels.count)")
@@ -257,6 +290,7 @@ struct PlayerScreen: View {
             flashOSD()
             return
         }
+        autoRetried = false
         currentIndex = (currentIndex + delta + channels.count) % channels.count
         onChannelChange(channel)
         flashOSD()
@@ -294,6 +328,12 @@ struct PlayerScreen: View {
     }
 
     private func fail(_ detail: String? = nil) {
+        if hadStartedPlaying && !autoRetried && channel.resolver != nil {
+            autoRetried = true
+            hadStartedPlaying = false
+            attempt += 1
+            return
+        }
         stop()
         loading = false
         failureDetail = detail

@@ -173,4 +173,35 @@ extension CoreTests {
         XCTAssertEqual(store2.library.favorites, [two.id, one.id])
         XCTAssertEqual(store2.favoriteSet, Set([two.id, one.id]))
     }
+
+    func testEPGNormalizationAndXMLTVParsing() throws {
+        XCTAssertEqual(EPG.normalize("20 MEDIASET (6)"), "20mediaset")
+        XCTAssertEqual(EPG.normalize("20 MEDIASET (7)"), "20mediaset")
+        XCTAssertEqual(EPG.normalize("27 TWENTY SEVEN (7)"), "27twentyseven")
+        XCTAssertEqual(EPG.normalize("27 TWENTYSEVEN (6)"), "27twentyseven")
+        XCTAssertEqual(EPG.normalize("SKY SPORT UNO HD (6)"), "skysportuno")
+
+        let xml = Data("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <tv>
+          <channel id="20Mediaset.it">
+            <display-name>20 Mediaset</display-name>
+          </channel>
+          <programme start="20261207200000 +0000" stop="20261207210000 +0000" channel="20Mediaset.it">
+            <title>Chicago Med</title>
+          </programme>
+          <programme start="20261207210000 +0000" stop="20261207220000 +0000" channel="20Mediaset.it">
+            <title>Law &amp; Order</title>
+          </programme>
+        </tv>
+        """.utf8)
+
+        let now = try XCTUnwrap(EPG.parseDate("20261207203000 +0000"))
+        let guide = try EPG.parseXMLTV(xml, now: now)
+        let progs = try XCTUnwrap(guide[EPG.normalize("20 MEDIASET (6)")])
+        XCTAssertEqual(progs.count, 2)
+        XCTAssertEqual(progs[0].title, "Chicago Med")
+        XCTAssertEqual(progs[0].progress(at: now), 0.5, accuracy: 0.01)
+        XCTAssertEqual(guide[EPG.normalize("20 MEDIASET (7)")]?.first?.title, "Chicago Med")
+    }
 }
