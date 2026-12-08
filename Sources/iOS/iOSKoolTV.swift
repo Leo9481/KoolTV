@@ -2,14 +2,29 @@ import SwiftUI
 
 @main struct KoolTViOSApp: App {
     @StateObject private var store = Store(defaults: .standard)
+    @StateObject private var epg = EPGStore(defaults: .standard)
 
     var body: some Scene {
         WindowGroup {
             iOSRootView()
                 .environmentObject(store)
+                .environmentObject(epg)
                 .preferredColorScheme(.dark)
                 .tint(iOSTheme.accent)
-                .task { await store.loadDefaultIfNeeded() }
+                .task {
+                    await store.loadDefaultIfNeeded()
+                    await store.refreshIfStale()
+                    await epg.refreshIfConfigured()
+                }
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(60))
+                        guard !Task.isCancelled else { break }
+                        epg.tick()
+                        await store.refreshIfStale()
+                        await epg.refreshIfConfigured()
+                    }
+                }
         }
     }
 }
@@ -52,6 +67,7 @@ struct iOSChannelBrowser: View {
     let favoritesOnly: Bool
 
     @EnvironmentObject var store: Store
+    @EnvironmentObject var epg: EPGStore
     @State private var query = ""
     @AppStorage("selectedCountry") private var country: String?
     @State private var category: String?
@@ -185,7 +201,7 @@ struct iOSChannelBrowser: View {
                         }
                     }
 
-                    if let status = store.catalogueStatus {
+                    if let status = store.catalogueStatus ?? epg.status {
                         HStack(spacing: 8) {
                             if status.hasPrefix("Loading") { ProgressView().tint(.white) }
                             Text(status)
@@ -223,6 +239,7 @@ struct iOSChannelBrowser: View {
                                     iOSChannelCard(
                                         channel: channel,
                                         isFavorite: starred.contains(channel.id),
+                                        nowNext: epg.nowNext(for: channel),
                                         onPlay: {
                                             session = iOSPlaybackSession(channels: list, initialChannel: channel)
                                         },
@@ -310,6 +327,7 @@ struct iOSChannelBrowser: View {
 private struct iOSChannelCard: View {
     let channel: Channel
     let isFavorite: Bool
+    let nowNext: EPGNowNext?
     let onPlay: () -> Void
     let onToggleFavorite: () -> Void
 
@@ -367,13 +385,13 @@ private struct iOSChannelCard: View {
                         } placeholder: {
                             EmptyView()
                         }
-                        .frame(height: 28)
+                        .frame(height: 24)
                     }
                     Text(channel.name)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                        .lineLimit(nowNext == nil ? 3 : 2)
                         .minimumScaleFactor(0.82)
                         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
 
@@ -386,10 +404,28 @@ private struct iOSChannelCard: View {
                 .padding(.horizontal, 4)
 
                 Spacer(minLength: 4)
+
+                if let nowNext {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(nowNext.now.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.80))
+                            .lineLimit(1)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.16))
+                                Capsule()
+                                    .fill(iOSTheme.accent)
+                                    .frame(width: max(3, geo.size.width * nowNext.now.progress()))
+                            }
+                        }
+                        .frame(height: 3)
+                    }
+                }
             }
             .padding(10)
         }
-        .frame(height: 122)
+        .frame(height: 132)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -458,7 +494,9 @@ struct iOSEditor: View {
 
 struct iOSSettingsScreen: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var epg: EPGStore
     @State private var source = ""
+    @State private var epgAddress = ""
     @State private var address = ""
     @State private var status = ""
     @State private var task: Task<Void, Never>?
@@ -467,6 +505,10 @@ struct iOSSettingsScreen: View {
 
     private var sourceURL: URL? {
         guard let url = URL(string: source.trimmingCharacters(in: .whitespacesAndNewlines)), https(url) else { return nil }
+        return url
+    }
+    private var epgURL: URL? {
+        guard let url = URL(string: epgAddress.trimmingCharacters(in: .whitespacesAndNewlines)), https(url) else { return nil }
         return url
     }
     private var backupURL: URL? {
@@ -480,7 +522,7 @@ struct iOSSettingsScreen: View {
         task = Task { @MainActor in
             defer { task = nil }
             do { status = try await operation() }
-            catch { status = Task.isCancelled ? "Cancelled." : (error as? LibraryError)?.localizedDescription ?? "Request failed. Check the address, server permissions and file format." }
+            catch { status = Task.isCancelled ? "Cancelled." : (error as? LibraryError)?.localizedDescription ?? "Request failed: \(error.localizedDescription)" }
         }
     }
 
@@ -514,6 +556,38 @@ struct iOSSettingsScreen: View {
                         refresh(url)
                     }
                     .disabled(task != nil || sourceURL == nil)
+                }
+
+                Section {
+                    Button("Load Italy TV Guide") {
+                        epgAddress = EPGStore.defaultItalyURL.absoluteString
+                        run { await epg.load(from: EPGStore.defaultItalyURL) }
+                    }
+                    .disabled(task != nil)
+
+                    TextField("HTTPS XMLTV URL (.xml or .xml.gz)", text: $epgAddress)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Button("Load custom TV Guide") {
+                        guard let url = epgURL else { return }
+                        run { await epg.load(from: url) }
+                    }
+                    .disabled(task != nil || epgURL == nil)
+
+                    if !epg.savedURLString.isEmpty || epg.loadedChannelCount > 0 {
+                        Button("Clear TV Guide", role: .destructive) {
+                            epg.clear()
+                            epgAddress = ""
+                            status = "Cleared TV Guide."
+                        }
+                        .disabled(task != nil)
+                    }
+                } header: {
+                    Text(epg.loadedChannelCount > 0 ? "TV Guide (\(epg.loadedChannelCount) channels)" : "TV Guide (XMLTV EPG)")
+                } footer: {
+                    Text("Automatically loads the Italian XMLTV guide on launch, or enter any custom HTTPS .xml / .xml.gz URL.")
                 }
 
                 Section {
@@ -579,7 +653,10 @@ struct iOSSettingsScreen: View {
             .scrollContentBackground(.hidden)
             .background(iOSTheme.background)
             .navigationTitle("Settings")
-            .onAppear { source = (store.library.source ?? KoolLive.catalogueURL).absoluteString }
+            .onAppear {
+                source = (store.library.source ?? KoolLive.catalogueURL).absoluteString
+                epgAddress = epg.savedURLString
+            }
             .onDisappear { task?.cancel() }
             .onChange(of: address) { _, _ in pending = nil }
             .confirmationDialog("Start a fresh library? The unreadable file will be preserved.", isPresented: $confirmingReset) {

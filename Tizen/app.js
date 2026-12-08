@@ -14,6 +14,9 @@
         favourites: "KoolTV.favourites.v1",
         country: "KoolTV.selectedCountry.v1",
         source: "KoolTV.source.v1",
+        lastRefresh: "KoolTV.lastCatalogueRefresh.v1",
+        epgUrl: "KoolTV.epgURL.v1",
+        epgDisabled: "KoolTV.epgDisabled.v1",
     };
 
     const PALETTE = [
@@ -42,6 +45,10 @@
         visible: [],
         renderedCount: 0,
 
+        // EPG
+        epgByName: null,
+        epgLastLoadedAt: 0,
+
         // Focus management
         zone: "sidebar", // "sidebar" | "filter" | "grid" | "country-modal" | "settings-modal" | "player" | "player-error"
         sidebarIdx: 0,
@@ -55,6 +62,8 @@
         playerIdx: 0,
         playerPaused: false,
         playToken: 0,
+        hadStartedPlaying: false,
+        autoRetried: false,
         osdTimer: null,
         toastTimer: null,
 
@@ -73,6 +82,11 @@
         heroBadge: document.getElementById("hero-badge"),
         heroTitle: document.getElementById("hero-title"),
         heroStar: document.getElementById("hero-star"),
+        heroEpg: document.getElementById("hero-epg"),
+        heroEpgTitle: document.getElementById("hero-epg-title"),
+        heroEpgTime: document.getElementById("hero-epg-time"),
+        heroEpgFill: document.getElementById("hero-epg-fill"),
+        heroEpgNext: document.getElementById("hero-epg-next"),
         heroCountry: document.getElementById("hero-country"),
         heroHint: document.getElementById("hero-hint"),
         statusPill: document.getElementById("status-pill"),
@@ -95,6 +109,10 @@
         btnLoadKool: document.getElementById("btn-load-kool"),
         customSourceInput: document.getElementById("custom-source-input"),
         btnLoadCustom: document.getElementById("btn-load-custom"),
+        btnLoadEpgItaly: document.getElementById("btn-load-epg-italy"),
+        epgUrlInput: document.getElementById("epg-url-input"),
+        btnLoadEpgCustom: document.getElementById("btn-load-epg-custom"),
+        btnClearEpg: document.getElementById("btn-clear-epg"),
         backupUrlInput: document.getElementById("backup-url-input"),
         btnExport: document.getElementById("btn-export"),
         btnRestoreMerge: document.getElementById("btn-restore-merge"),
@@ -114,6 +132,10 @@
         osdBadge: document.getElementById("osd-badge"),
         osdName: document.getElementById("osd-name"),
         osdStar: document.getElementById("osd-star"),
+        osdEpg: document.getElementById("osd-epg"),
+        osdEpgTitle: document.getElementById("osd-epg-title"),
+        osdEpgTime: document.getElementById("osd-epg-time"),
+        osdEpgFill: document.getElementById("osd-epg-fill"),
         osdIndex: document.getElementById("osd-index"),
         osdCountry: document.getElementById("osd-country"),
         toast: document.getElementById("toast"),
@@ -202,6 +224,7 @@
         try {
             localStorage.setItem(STORAGE_KEYS.source, state.source);
             localStorage.setItem(STORAGE_KEYS.library, JSON.stringify(state.channels));
+            localStorage.setItem(STORAGE_KEYS.lastRefresh, String(Date.now()));
         } catch (_) {
             // If TV localStorage quota is tight, favourites are still persisted safely above.
         }
@@ -420,6 +443,73 @@
         });
     }
 
+    // --- EPG & Periodic Auto-Refresh ---
+    function getSavedEpgUrl() {
+        if (localStorage.getItem(STORAGE_KEYS.epgDisabled) === "1") return "";
+        return localStorage.getItem(STORAGE_KEYS.epgUrl) || (window.KoolEPG ? window.KoolEPG.DEFAULT_ITALY_EPG : "");
+    }
+
+    async function loadEPG(address, saveUrl) {
+        if (!window.KoolEPG) return;
+        const trimmed = String(address || "").trim();
+        if (!trimmed.startsWith("https://")) {
+            setSettingsStatus("Enter a valid HTTPS XMLTV URL.");
+            return;
+        }
+        setStatusPill("Loading TV Guide…");
+        setSettingsStatus("Loading TV Guide…");
+        try {
+            const res = await fetch(trimmed, { cache: "no-store" });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const buf = await res.arrayBuffer();
+            const xmlText = await window.KoolEPG.decompressToText(buf);
+            const parsed = window.KoolEPG.parseXMLTV(xmlText);
+            state.epgByName = parsed.byName;
+            state.epgLastLoadedAt = Date.now();
+            if (saveUrl) {
+                localStorage.removeItem(STORAGE_KEYS.epgDisabled);
+                localStorage.setItem(STORAGE_KEYS.epgUrl, trimmed);
+            }
+            setStatusPill("");
+            setSettingsStatus("Loaded TV Guide for " + parsed.count + " channels.");
+            refreshView();
+            if (state.zone === "player") flashOSD();
+        } catch (err) {
+            setStatusPill("");
+            setSettingsStatus("TV Guide load failed: " + (err && err.message ? err.message : "Network error"));
+        }
+    }
+
+    function clearEPG() {
+        localStorage.removeItem(STORAGE_KEYS.epgUrl);
+        localStorage.setItem(STORAGE_KEYS.epgDisabled, "1");
+        state.epgByName = null;
+        state.epgLastLoadedAt = 0;
+        els.epgUrlInput.value = "";
+        setSettingsStatus("Cleared TV Guide.");
+        refreshView();
+    }
+
+    async function refreshEPGIfConfigured(force) {
+        if (!window.KoolEPG) return;
+        if (localStorage.getItem(STORAGE_KEYS.epgDisabled) === "1") return;
+        const url = getSavedEpgUrl();
+        if (!url) return;
+        if (!force && state.epgLastLoadedAt && (Date.now() - state.epgLastLoadedAt) < 4 * 3600000) return;
+        await loadEPG(url, false);
+    }
+
+    async function refreshCatalogueIfStale() {
+        if (!state.source) return;
+        const last = parseInt(localStorage.getItem(STORAGE_KEYS.lastRefresh) || "0", 10);
+        if (last > 0 && (Date.now() - last) < 6 * 3600000) return;
+        if (state.source === KOOL_CATALOGUE) {
+            await loadKoolCatalogue();
+        } else {
+            await loadCustomCatalogue(state.source);
+        }
+    }
+
     function createPosterNode(channel, idx) {
         const accent = accentFor(channel);
         const card = document.createElement("div");
@@ -453,6 +543,24 @@
         name.className = "poster-name";
         name.textContent = channel.name;
         card.appendChild(name);
+
+        const nn = state.epgByName && window.KoolEPG ? window.KoolEPG.nowNext(state.epgByName, channel.name) : null;
+        if (nn) {
+            const epgWrap = document.createElement("div");
+            epgWrap.className = "poster-epg";
+            const epgTitle = document.createElement("div");
+            epgTitle.className = "poster-epg-title";
+            epgTitle.textContent = nn.now.title;
+            const bar = document.createElement("div");
+            bar.className = "epg-bar";
+            const fill = document.createElement("div");
+            fill.className = "epg-fill";
+            fill.style.width = Math.max(4, Math.round(nn.now.progress * 100)) + "%";
+            bar.appendChild(fill);
+            epgWrap.appendChild(epgTitle);
+            epgWrap.appendChild(bar);
+            card.appendChild(epgWrap);
+        }
 
         card.addEventListener("click", () => {
             state.zone = "grid";
@@ -489,6 +597,7 @@
             els.heroTitle.textContent = "KoolTV Live";
             els.heroStar.classList.add("hidden");
             els.heroCountry.classList.add("hidden");
+            els.heroEpg.classList.add("hidden");
             return;
         }
         const accent = accentFor(ch);
@@ -501,6 +610,22 @@
             els.heroCountry.classList.remove("hidden");
         } else {
             els.heroCountry.classList.add("hidden");
+        }
+
+        const nn = state.epgByName && window.KoolEPG ? window.KoolEPG.nowNext(state.epgByName, ch.name) : null;
+        if (nn) {
+            els.heroEpgTitle.textContent = nn.now.title;
+            els.heroEpgTime.textContent = nn.now.timeRange;
+            els.heroEpgFill.style.width = Math.max(4, Math.round(nn.now.progress * 100)) + "%";
+            if (nn.next) {
+                els.heroEpgNext.textContent = "Next: " + nn.next.title + " (" + nn.next.timeRange + ")";
+                els.heroEpgNext.classList.remove("hidden");
+            } else {
+                els.heroEpgNext.classList.add("hidden");
+            }
+            els.heroEpg.classList.remove("hidden");
+        } else {
+            els.heroEpg.classList.add("hidden");
         }
     }
 
@@ -652,6 +777,7 @@
 
     function openSettingsModal() {
         els.customSourceInput.value = state.source || KOOL_CATALOGUE;
+        els.epgUrlInput.value = getSavedEpgUrl();
         els.settingsModal.classList.remove("hidden");
         state.zone = "settings-modal";
         state.modalIdx = 1; // Load Kool.to Live TV
@@ -663,6 +789,7 @@
         els.settingsModal.classList.add("hidden");
         els.searchInput.blur();
         els.customSourceInput.blur();
+        els.epgUrlInput.blur();
         els.backupUrlInput.blur();
         state.zone = state.visible.length ? "grid" : "sidebar";
         applyFocus();
@@ -697,12 +824,28 @@
         els.osdIndex.textContent = `${state.playerIdx + 1} / ${state.playerQueue.length}`;
         els.osdCountry.textContent = ch.country || "";
 
+        const nn = state.epgByName && window.KoolEPG ? window.KoolEPG.nowNext(state.epgByName, ch.name) : null;
+        if (nn) {
+            els.osdEpgTitle.textContent = nn.now.title;
+            els.osdEpgTime.textContent = nn.now.timeRange;
+            els.osdEpgFill.style.width = Math.max(4, Math.round(nn.now.progress * 100)) + "%";
+            els.osdEpg.classList.remove("hidden");
+        } else {
+            els.osdEpg.classList.add("hidden");
+        }
+
         clearTimeout(state.osdTimer);
         els.playerOsd.classList.remove("hidden");
         state.osdTimer = setTimeout(() => els.playerOsd.classList.add("hidden"), 3500);
     }
 
     function showPlayerError(channel, detail) {
+        if (state.hadStartedPlaying && !state.autoRetried && channel && channel.resolver) {
+            state.autoRetried = true;
+            state.hadStartedPlaying = false;
+            tuneCurrentChannel();
+            return;
+        }
         stopPlayback();
         els.playerLoading.classList.add("hidden");
         els.playerOsd.classList.add("hidden");
@@ -721,6 +864,7 @@
         const channel = state.playerQueue[state.playerIdx];
         if (!channel) return;
         const token = ++state.playToken;
+        state.hadStartedPlaying = false;
 
         stopPlayback();
         els.playerError.classList.add("hidden");
@@ -760,6 +904,7 @@
                     () => {
                         if (token !== state.playToken) return;
                         els.playerLoading.classList.add("hidden");
+                        state.hadStartedPlaying = true;
                         avplay.play();
                     },
                     (err) => {
@@ -772,7 +917,10 @@
                 document.body.classList.add("html-video-active");
                 els.htmlVideo.src = streamUrl;
                 els.htmlVideo.onplaying = () => {
-                    if (token === state.playToken) els.playerLoading.classList.add("hidden");
+                    if (token === state.playToken) {
+                        state.hadStartedPlaying = true;
+                        els.playerLoading.classList.add("hidden");
+                    }
                 };
                 els.htmlVideo.onerror = () => {
                     if (token === state.playToken) showPlayerError(channel, "Browser could not play HLS stream directly.");
@@ -789,6 +937,7 @@
         if (!queue.length) return;
         state.playerQueue = queue.slice();
         state.playerIdx = Math.max(0, Math.min(index, queue.length - 1));
+        state.autoRetried = false;
         document.documentElement.classList.add("fullscreen-playing");
         document.body.classList.add("fullscreen-playing");
         els.playerOverlay.classList.remove("hidden");
@@ -821,6 +970,7 @@
             flashOSD();
             return;
         }
+        state.autoRetried = false;
         state.playerIdx = (state.playerIdx + delta + state.playerQueue.length) % state.playerQueue.length;
         tuneCurrentChannel();
     }
@@ -1121,12 +1271,23 @@
 
     els.btnLoadKool.addEventListener("click", loadKoolCatalogue);
     els.btnLoadCustom.addEventListener("click", () => loadCustomCatalogue(els.customSourceInput.value));
+    els.btnLoadEpgItaly.addEventListener("click", () => {
+        if (window.KoolEPG) {
+            els.epgUrlInput.value = window.KoolEPG.DEFAULT_ITALY_EPG;
+            loadEPG(window.KoolEPG.DEFAULT_ITALY_EPG, true);
+        }
+    });
+    els.btnLoadEpgCustom.addEventListener("click", () => loadEPG(els.epgUrlInput.value, true));
+    els.btnClearEpg.addEventListener("click", clearEPG);
     els.btnExport.addEventListener("click", exportBackup);
     els.btnRestoreMerge.addEventListener("click", () => restoreBackup(false));
     els.btnRestoreReplace.addEventListener("click", () => restoreBackup(true));
 
     els.errPrev.addEventListener("click", () => stepPlayerChannel(-1));
-    els.errRetry.addEventListener("click", tuneCurrentChannel);
+    els.errRetry.addEventListener("click", () => {
+        state.autoRetried = false;
+        tuneCurrentChannel();
+    });
     els.errNext.addEventListener("click", () => stepPlayerChannel(1));
     els.errBack.addEventListener("click", closePlayer);
 
@@ -1144,5 +1305,16 @@
     refreshView();
     if (state.channels.length === 0) {
         loadKoolCatalogue();
+    } else {
+        refreshCatalogueIfStale();
     }
+    refreshEPGIfConfigured(false);
+
+    setInterval(() => {
+        if (state.epgByName) {
+            updateHero();
+        }
+        refreshCatalogueIfStale();
+        refreshEPGIfConfigured(false);
+    }, 60000);
 })();

@@ -60,6 +60,14 @@
                         <h1 id="hero-title">KoolTV Live</h1>
                         <span id="hero-star" class="hero-star hidden">★</span>
                     </div>
+                    <div id="hero-epg" class="hero-epg hidden">
+                        <div class="hero-epg-row">
+                            <span id="hero-epg-title" class="hero-epg-title"></span>
+                            <span id="hero-epg-time" class="hero-epg-time"></span>
+                        </div>
+                        <div class="epg-bar"><div id="hero-epg-fill" class="epg-fill"></div></div>
+                        <div id="hero-epg-next" class="hero-epg-next hidden"></div>
+                    </div>
                     <div class="hero-meta">
                         <span id="hero-country" class="pill hidden"></span>
                         <span id="hero-hint" class="hero-hint">Select a channel to watch · ▲▼ to zap in fullscreen</span>
@@ -123,6 +131,17 @@
             </div>
 
             <div class="settings-section">
+                <h3>TV Guide (XMLTV EPG)</h3>
+                <button id="btn-load-epg-italy" class="action-btn prominent modal-focusable" data-modal="settings">Load Italy TV Guide</button>
+                <input id="epg-url-input" class="modal-input modal-focusable" data-modal="settings"
+                       type="text" placeholder="HTTPS XMLTV URL (.xml or .xml.gz)">
+                <div class="btn-row">
+                    <button id="btn-load-epg-custom" class="action-btn modal-focusable" data-modal="settings">Load custom TV Guide</button>
+                    <button id="btn-clear-epg" class="action-btn destructive modal-focusable" data-modal="settings">Clear TV Guide</button>
+                </div>
+            </div>
+
+            <div class="settings-section">
                 <h3>Favourites Backup</h3>
                 <input id="backup-url-input" class="modal-input modal-focusable" data-modal="settings"
                        type="text" placeholder="Private HTTPS backup file URL">
@@ -163,6 +182,13 @@
                     <span id="osd-name">Channel</span>
                     <span id="osd-star" class="hero-star hidden">★</span>
                 </div>
+                <div id="osd-epg" class="osd-epg hidden">
+                    <div class="hero-epg-row">
+                        <span id="osd-epg-title" class="hero-epg-title"></span>
+                        <span id="osd-epg-time" class="hero-epg-time"></span>
+                    </div>
+                    <div class="epg-bar"><div id="osd-epg-fill" class="epg-fill"></div></div>
+                </div>
                 <div class="osd-sub">
                     <span id="osd-index" class="pill">1 / 1</span>
                     <span id="osd-country"></span>
@@ -175,6 +201,7 @@
     <!-- Toast Banner -->
     <div id="toast" class="toast hidden"></div>
 
+    <script src="epg.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
